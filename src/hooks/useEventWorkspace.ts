@@ -22,6 +22,12 @@ import {
 } from '../services/stationApi';
 import { buildDashboardAnalytics, mergeScanLogs } from '../utils/checkInEngine';
 import { saveOfflineTicketManifest } from '../utils/offlineQueue';
+import {
+  DEFAULT_TICKET_FETCH_LIMIT,
+  TICKET_FETCH_STEP,
+  clampTicketFetchLimit,
+  hasMoreTicketsToLoad,
+} from '../utils/ticketPagination';
 
 export function useEventWorkspace(params: {
   ownerUser: User | null;
@@ -31,6 +37,7 @@ export function useEventWorkspace(params: {
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState('');
+  const [ticketFetchLimit, setTicketFetchLimit] = useState(DEFAULT_TICKET_FETCH_LIMIT);
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [scanners, setScanners] = useState<ScannerCredential[]>([]);
   const [scans, setScans] = useState<ScanLogRecord[]>([]);
@@ -40,6 +47,7 @@ export function useEventWorkspace(params: {
     setEvents([]);
     setEventsLoaded(false);
     setSelectedEventId('');
+    setTicketFetchLimit(DEFAULT_TICKET_FETCH_LIMIT);
     setTickets([]);
     setScanners([]);
     setScans([]);
@@ -80,7 +88,7 @@ export function useEventWorkspace(params: {
     const unsubTickets = subscribeEventTickets(ownerUid, selectedEventId, (list) => {
       setTickets(list);
       saveOfflineTicketManifest(selectedEventId, list);
-    });
+    }, undefined, ticketFetchLimit);
     const unsubScanners = subscribeEventScanners(ownerUid, selectedEventId, setScanners);
     const unsubScans = subscribeEventScans(ownerUid, selectedEventId, setScans);
 
@@ -89,7 +97,7 @@ export function useEventWorkspace(params: {
       unsubScanners();
       unsubScans();
     };
-  }, [ownerUid, selectedEventId]);
+  }, [ownerUid, selectedEventId, ticketFetchLimit]);
 
   const combinedScans = useMemo(
     () => mergeScanLogs(scans, localOverlayScans),
@@ -100,6 +108,12 @@ export function useEventWorkspace(params: {
     () => buildDashboardAnalytics(tickets, combinedScans),
     [tickets, combinedScans]
   );
+
+  const hasMoreTickets = hasMoreTicketsToLoad(tickets.length, ticketFetchLimit);
+
+  const loadMoreTickets = useCallback(() => {
+    setTicketFetchLimit((prev) => clampTicketFetchLimit(prev + TICKET_FETCH_STEP));
+  }, []);
 
   const ingestRemoteUpdates = useCallback(
     async (
@@ -239,5 +253,8 @@ export function useEventWorkspace(params: {
     combinedScans,
     analytics,
     resetWorkspace,
+    ticketFetchLimit,
+    hasMoreTickets,
+    loadMoreTickets,
   };
 }

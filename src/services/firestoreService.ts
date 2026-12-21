@@ -26,6 +26,7 @@ import {
 } from '../types/event';
 import { generateDeterministicId } from '../utils/checkInEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { DEFAULT_TICKET_FETCH_LIMIT, clampTicketFetchLimit } from '../utils/ticketPagination';
 
 export function subscribeOwnerEvents(
   ownerId: string,
@@ -59,13 +60,15 @@ export function subscribeEventTickets(
   ownerId: string,
   eventId: string,
   onData: (tickets: TicketRecord[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  maxLimit = DEFAULT_TICKET_FETCH_LIMIT
 ): Unsubscribe {
   const path = `events/${eventId}/tickets`;
+  const clampedLimit = clampTicketFetchLimit(maxLimit);
   const q = query(
     collection(db, 'events', eventId, 'tickets'),
     where('ownerId', '==', ownerId),
-    limit(500)
+    limit(clampedLimit)
   );
   return onSnapshot(
     q,

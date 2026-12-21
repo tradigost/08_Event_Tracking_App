@@ -162,6 +162,8 @@ function KapıQRApp() {
     combinedScans,
     analytics,
     resetWorkspace,
+    hasMoreTickets,
+    loadMoreTickets,
   } = useEventWorkspace({ ownerUser, isOffline, showToast });
   resetWorkspaceRef.current = resetWorkspace;
 
@@ -605,6 +607,8 @@ function KapıQRApp() {
                         },
                       });
                     }}
+                    hasMoreTickets={hasMoreTickets}
+                    onLoadMoreTickets={loadMoreTickets}
                   />
                 </Suspense>
               )}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import {
   Check,
@@ -22,6 +22,7 @@ import {
 } from '../types/event';
 import { formatShortTimeTr, validateTicketInput } from '../utils/checkInEngine';
 import { BulkTicketImportModal } from './BulkTicketImportModal';
+import { DEFAULT_TICKET_UI_PAGE_SIZE, paginateItems } from '../utils/ticketPagination';
 
 interface TicketsManagerViewProps {
   event: EventRecord;
@@ -47,6 +48,8 @@ interface TicketsManagerViewProps {
   onSeedStarterTickets: () => Promise<void>;
   onToggleRevoke: (ticket: TicketRecord) => Promise<void>;
   onDeleteTicket: (ticket: TicketRecord) => void;
+  hasMoreTickets?: boolean;
+  onLoadMoreTickets?: () => void;
 }
 
 const STATUS_LABEL: Record<TicketRecord['status'], { text: string; color: string }> = {
@@ -77,6 +80,8 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
   onSeedStarterTickets,
   onToggleRevoke,
   onDeleteTicket,
+  hasMoreTickets,
+  onLoadMoreTickets,
 }) => {
   const [holderName, setHolderName] = useState('');
   const [category, setCategory] = useState<TicketCategory>('Genel Giriş');
@@ -94,6 +99,7 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [qrModalTicket, setQrModalTicket] = useState<TicketRecord | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -127,6 +133,11 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
       return true;
     });
   }, [tickets, searchTerm, categoryFilter, statusFilter]);
+
+  useEffect(() => {
+    // Reset to first page when filters change
+    setCurrentPage(1);
+  }, [searchTerm, categoryFilter, statusFilter]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,6 +174,8 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
       setSubmitting(false);
     }
   };
+
+  const paginatedTickets = useMemo(() => paginateItems(filteredTickets, currentPage, DEFAULT_TICKET_UI_PAGE_SIZE), [filteredTickets, currentPage]);
 
   const openQrModal = async (ticket: TicketRecord) => {
     setQrModalTicket(ticket);
@@ -503,7 +516,7 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
           </div>
         </div>
 
-        {filteredTickets.length === 0 ? (
+        {paginatedTickets.items.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm text-slate-500">
             {tickets.length === 0
               ? 'Bu etkinlikte henüz bilet tanımlanmamış. Yukarıdan yeni bilet ekleyebilir, Excel/CSV yükleyebilir veya misafir kayıt linkini açabilirsiniz.'
@@ -523,7 +536,7 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredTickets.map((t) => (
+                {paginatedTickets.items.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-6 font-mono font-semibold text-xs text-slate-900 whitespace-nowrap">
                       {t.code}
@@ -582,6 +595,51 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
                 ))}
               </tbody>
             </table>
+
+            {/* Pagination Controls */}
+            {paginatedTickets.totalItems > 0 && (
+              <div className="p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <p className="text-sm text-slate-600">
+                  Toplam {paginatedTickets.totalItems} bilet ({paginatedTickets.startIndex}–{paginatedTickets.endIndex} gösteriliyor)
+                </p>
+                
+                {paginatedTickets.totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={paginatedTickets.page <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Önceki
+                    </button>
+                    
+                    <span className="text-sm font-medium text-slate-700">
+                      Sayfa {paginatedTickets.page} / {paginatedTickets.totalPages}
+                    </span>
+                    
+                    <button
+                      type="button"
+                      disabled={paginatedTickets.page >= paginatedTickets.totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(paginatedTickets.totalPages, p + 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Sonraki
+                    </button>
+                  </div>
+                )}
+                
+                {hasMoreTickets && onLoadMoreTickets && (
+                  <button
+                    type="button"
+                    onClick={() => void onLoadMoreTickets()}
+                    className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    Daha fazla bilet yükle (+500)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </section>
