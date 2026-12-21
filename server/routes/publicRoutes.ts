@@ -6,9 +6,9 @@ import {
   VALID_CATEGORIES,
   type StoredEventStation,
   type StoredTicketRecord,
-} from '../types';
-import { getStation } from '../store';
-import { hashPasscode, checkRateLimit } from '../auth';
+} from '../types.js';
+import { getStation } from '../store.js';
+import { hashPasscode, checkRateLimit } from '../auth.js';
 
 export function registerPublicRoutes(app: Express): void {
   // Public: Fetch non-sensitive event info for guest self-registration page (zero PII)

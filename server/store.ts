@@ -6,7 +6,7 @@ import {
   CATEGORY_PREFIX_MAP,
   type StoredEventStation,
   type StoredTicketRecord,
-} from './types';
+} from './types.js';
 
 export const ROOT_DIR = process.cwd();
 export const DATA_DIR = path.resolve(ROOT_DIR, 'data');

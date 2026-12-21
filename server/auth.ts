@@ -7,7 +7,7 @@ import {
   type FirebaseAppletConfig,
   type ScannerTokenPayload,
   type VerifiedFirebaseUser,
-} from './types';
+} from './types.js';
 
 export const SESSION_SECRET =
   process.env.SCANNER_SESSION_SECRET && process.env.SCANNER_SESSION_SECRET.length >= 16

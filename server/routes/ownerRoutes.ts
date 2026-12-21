@@ -1,14 +1,14 @@
 import { type Express, type Response } from 'express';
 
-import { hashPasscode, requireOwnerAuth } from '../auth';
-import { getStation, saveStation } from '../store';
+import { hashPasscode, requireOwnerAuth } from '../auth.js';
+import { getStation, saveStation } from '../store.js';
 import {
   VALID_CATEGORIES,
   type AuthedOwnerRequest,
   type StoredEventStation,
   type StoredScanRecord,
   type StoredTicketRecord,
-} from '../types';
+} from '../types.js';
 
 export function registerOwnerRoutes(app: Express): void {
   // Owner: Hash a new scanner passcode using server-side scrypt

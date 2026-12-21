@@ -1,16 +1,16 @@
 import express, { type Express, type Request, type Response } from 'express';
 
-import { USE_REMOTE_KV } from './store';
-import { requireOwnerAuth } from './auth';
-import { registerOwnerRoutes } from './routes/ownerRoutes';
-import { registerPublicRoutes } from './routes/publicRoutes';
-import { registerScannerRoutes } from './routes/scannerRoutes';
+import { USE_REMOTE_KV } from './store.js';
+import { requireOwnerAuth } from './auth.js';
+import { registerOwnerRoutes } from './routes/ownerRoutes.js';
+import { registerPublicRoutes } from './routes/publicRoutes.js';
+import { registerScannerRoutes } from './routes/scannerRoutes.js';
 import {
   type StoredEventStation,
   type StoredScanRecord,
   type StoredScannerRecord,
   type StoredTicketRecord,
-} from './types';
+} from './types.js';
 
 export type {
   StoredEventStation,
@@ -18,7 +18,7 @@ export type {
   StoredScannerRecord,
   StoredTicketRecord,
 };
-export { hashPasscode, verifyPasscode } from './auth';
+export { hashPasscode, verifyPasscode } from './auth.js';
 
 
 

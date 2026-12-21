@@ -5,14 +5,14 @@ import {
   type StoredEventStation,
   type StoredScanRecord,
   type StoredScannerRecord,
-} from '../types';
-import { getStation, getAllStations } from '../store';
+} from '../types.js';
+import { getStation, getAllStations } from '../store.js';
 import {
   checkRateLimit,
   requireScannerAuth,
   signScannerToken,
   verifyPasscode,
-} from '../auth';
+} from '../auth.js';
 
 export function registerScannerRoutes(app: Express): void {
   // Scanner: Code + Passcode login (NO email required!)

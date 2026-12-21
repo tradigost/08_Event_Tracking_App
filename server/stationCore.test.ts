@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createApiApp } from './stationCore';
-import { hashPasscode, verifyPasscode, signScannerToken, verifyScannerToken } from './auth';
-import { checkRateLimit } from './auth';
-import { generateUniqueGuestCode } from './store';
+import { createApiApp } from './stationCore.js';
+import { hashPasscode, verifyPasscode, signScannerToken, verifyScannerToken } from './auth.js';
+import { checkRateLimit } from './auth.js';
+import { generateUniqueGuestCode } from './store.js';
 
 test('hashPasscode and verifyPasscode', async () => {
   const passcode = 'mySecretPasscode123';

@@ -1,4 +1,4 @@
-import { createApiApp } from '../server/stationCore';
+import { createApiApp } from '../server/stationCore.js';
 
 const app = createApiApp();
 
