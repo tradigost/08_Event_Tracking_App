@@ -524,66 +524,6 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               )}
             </div>
 
-            {/* Feature spotlight panel */}
-            {activeFeature && (
-              <div 
-                id="ozellikler-detay" 
-                className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="shrink-0 mt-1">
-                    {activeFeature === 'scanner' && <Camera className="w-8 h-8 text-blue-600" />}
-                    {activeFeature === 'codes' && <ShieldCheck className="w-8 h-8 text-emerald-600" />}
-                    {activeFeature === 'offline' && <WifiOff className="w-8 h-8 text-amber-600" />}
-                    {activeFeature === 'drive' && <CloudUpload className="w-8 h-8 text-rose-600" />}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-xl font-bold text-slate-950">{FEATURE_MAP[activeFeature].title}</h3>
-                    <p className="text-slate-700 mt-2">{FEATURE_MAP[activeFeature].description}</p>
-                    
-                    <div className="mt-4 space-y-2">
-                      {FEATURE_MAP[activeFeature].highlights.map((highlight, index) => (
-                        <div key={index} className="flex items-start gap-2">
-                          <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0 mt-0.5" />
-                          <span className="text-sm text-slate-700">{highlight}</span>
-                        </div>
-                      ))}
-                    </div>
-                    
-                    <div className="mt-6 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthTab(FEATURE_MAP[activeFeature].targetTab);
-                          const panel = document.getElementById('giris-paneli');
-                          if (panel) {
-                            panel.scrollIntoView({ behavior: 'smooth' });
-                            // Focus access code field if needed
-                            if (FEATURE_MAP[activeFeature].targetTab === 'scanner') {
-                              setTimeout(() => {
-                                const input = document.getElementById('scanner-access-code');
-                                if (input) input.focus();
-                              }, 100);
-                            }
-                          }
-                        }}
-                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition-colors"
-                      >
-                        {FEATURE_MAP[activeFeature].ctaLabel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveFeature(null)}
-                        className="px-4 py-2 text-slate-600 hover:text-slate-800 text-sm font-medium rounded-lg transition-colors"
-                      >
-                        Kapat
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
