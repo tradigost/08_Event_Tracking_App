@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Camera,
   CloudUpload,
@@ -7,7 +7,6 @@ import {
   ShieldCheck,
   WifiOff,
   CheckCircle2,
-  XCircle,
 } from 'lucide-react';
 import { EVENT_COVERS } from '../types/event';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -43,6 +42,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
     highlights: string[];
     targetTab: 'owner' | 'scanner';
     ctaLabel: string;
+    shortDesc: string;
   }> = {
     scanner: {
       label: 'QR Tarayıcı',
@@ -54,7 +54,8 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
         'Görevliler e-posta olmadan kod ve şifreyle bağlanır'
       ],
       targetTab: 'scanner',
-      ctaLabel: 'QR Okuyucu ile Giriş Yap'
+      ctaLabel: 'QR Okuyucu ile Giriş Yap',
+      shortDesc: 'Arka planda kesintisiz hazır bekler.'
     },
     codes: {
       label: 'Yetki Kodları',
@@ -66,7 +67,8 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
         'Etkinlik sahibi tarafından tanımlanabilen görevli roller'
       ],
       targetTab: 'scanner',
-      ctaLabel: 'Görevli Kodunu Gir'
+      ctaLabel: 'Görevli Kodunu Gir',
+      shortDesc: 'E-postasız kod ve şifreyle giriş.'
     },
     offline: {
       label: 'Çevrimdışı Mod',
@@ -78,7 +80,8 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
         'Etkinlikteki tüm giriş kontrolü çevrimdışı modda çalışabilir'
       ],
       targetTab: 'owner',
-      ctaLabel: 'Etkinlik Sahibi Olarak Giriş Yap'
+      ctaLabel: 'Etkinlik Sahibi Olarak Giriş Yap',
+      shortDesc: 'İnternet kesilse de okutur, eşitler.'
     },
     drive: {
       label: 'Drive Yedekleme',
@@ -90,7 +93,8 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
         'Toplu Excel/CSV bilet yükleme ve raporlama'
       ],
       targetTab: 'owner',
-      ctaLabel: 'Google ile Bağlan'
+      ctaLabel: 'Google ile Bağlan',
+      shortDesc: 'Otomatik Drive, Sheets ve Excel/PDF.'
     }
   };
 
@@ -98,13 +102,15 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
     setActiveFeature(key);
     setAuthTab(FEATURE_MAP[key].targetTab);
     
-    // Scroll to feature details after a tick
-    requestAnimationFrame(() => {
-      const element = document.getElementById('ozellikler-detay');
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    });
+    // Only scroll on mobile viewports
+    if (window.innerWidth < 1024) {
+      requestAnimationFrame(() => {
+        const element = document.getElementById('ozellikler-detay');
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
   };
 
   // Reset feature when clicking logo
@@ -143,14 +149,14 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 flex flex-col overflow-x-hidden">
       {/* Clean 3-Zone Top Bar */}
       <header className="w-full bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={resetFeature}
-            className="text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0"
+            className="text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
             KapıQR
           </button>
@@ -161,7 +167,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                 type="button"
                 onClick={() => selectFeature(key as FeatureKey)}
                 aria-pressed={activeFeature === key}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${
+                className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
                   activeFeature === key
                     ? 'text-blue-700 bg-blue-50'
                     : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
@@ -187,14 +193,14 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
         </div>
         
         {/* Mobile scrollable feature strip */}
-        <div className="md:hidden flex items-center gap-2 overflow-x-auto px-4 pb-3 border-t border-slate-100 pt-2">
+        <div className="md:hidden flex items-center gap-2 overflow-x-auto px-4 py-1.5 border-t border-slate-100">
           {Object.entries(FEATURE_MAP).map(([key, feature]) => (
             <button
               key={key}
               type="button"
               onClick={() => selectFeature(key as FeatureKey)}
               aria-pressed={activeFeature === key}
-              className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors cursor-pointer ${
                 activeFeature === key
                   ? 'text-blue-700 bg-blue-50'
                   : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
@@ -207,10 +213,10 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
       </header>
 
       {/* Main Split Hero + Auth Portal */}
-      <main id="top" className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 lg:py-14">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+      <main id="top" className="flex-1 flex items-center max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 lg:py-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch w-full">
           {/* Left Vibrant Editorial Showcase */}
-          <section className="order-2 lg:order-1 lg:col-span-7 relative rounded-2xl overflow-hidden bg-slate-900 min-h-[420px] lg:min-h-[460px] flex flex-col justify-end">
+          <section className="order-2 lg:order-1 lg:col-span-7 relative rounded-2xl overflow-hidden bg-slate-900 flex flex-col justify-between p-5 sm:p-6 lg:p-7 text-white">
             {!heroImgFailed ? (
               <img
                 src={EVENT_COVERS.stage.src}
@@ -224,27 +230,88 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/96 via-slate-950/78 to-slate-950/30" />
 
-            <div className="relative z-10 p-7 lg:p-10 text-white">
-              <p className="text-sm font-semibold text-blue-200 mb-3">
-                Etkinlik Girişleri · Canlı QR Kontrol · Google Drive Yedekleme
-              </p>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight mb-4 max-w-2xl">
-                Kapıda sıfır bekleme, sahada tam kontrol.
-              </h1>
-              <p className="text-base text-slate-100 max-w-xl leading-relaxed mb-8">
-                Arka planda kesintisiz hazır bekleyen QR kamera, e-posta gerektirmeyen kapı görevlisi kodları, çevrimdışı senkronizasyon ve kurucunun Google Drive hesabına otomatik yedekleme tek platformda.
-              </p>
+            <div className="relative z-10">
+              {activeFeature === null ? (
+                <>
+                  <p className="text-xs sm:text-sm font-semibold text-blue-200 mb-2">
+                    Etkinlik Girişleri · Canlı QR Kontrol · Google Drive Yedekleme
+                  </p>
+                  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight mb-3 max-w-xl">
+                    Kapıda sıfır bekleme, sahada tam kontrol.
+                  </h1>
+                  <p className="text-sm sm:text-base text-slate-100 max-w-xl leading-relaxed">
+                    Arka planda kesintisiz hazır bekleyen QR kamera, e-posta gerektirmeyen kapı görevlisi kodları, çevrimdışı senkronizasyon ve kurucunun Google Drive hesabına otomatik yedekleme tek platformda.
+                  </p>
+                </>
+              ) : (
+                <div 
+                  id="ozellikler-detay" 
+                  className="bg-slate-950/65 backdrop-blur-sm border border-white/15 rounded-xl p-4 sm:p-5 space-y-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0 mt-1">
+                      {activeFeature === 'scanner' && <Camera className="w-6 h-6 text-blue-400" />}
+                      {activeFeature === 'codes' && <ShieldCheck className="w-6 h-6 text-emerald-400" />}
+                      {activeFeature === 'offline' && <WifiOff className="w-6 h-6 text-amber-400" />}
+                      {activeFeature === 'drive' && <CloudUpload className="w-6 h-6 text-rose-400" />}
+                    </div>
+                    <div>
+                      <h3 className="text-xl font-bold text-white">{FEATURE_MAP[activeFeature].title}</h3>
+                      <p className="text-sm text-slate-100 mt-1">{FEATURE_MAP[activeFeature].description}</p>
+                      
+                      <div className="mt-3 space-y-2">
+                        {FEATURE_MAP[activeFeature].highlights.map((highlight, index) => (
+                          <div key={index} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                            <span className="text-xs sm:text-sm text-slate-100">{highlight}</span>
+                          </div>
+                        ))}
+                      </div>
+                      
+                      <div className="mt-4 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthTab(FEATURE_MAP[activeFeature].targetTab);
+                            const panel = document.getElementById('giris-paneli');
+                            if (panel) {
+                              panel.scrollIntoView({ behavior: 'smooth' });
+                              // Focus access code field if needed
+                              if (FEATURE_MAP[activeFeature].targetTab === 'scanner') {
+                                setTimeout(() => {
+                                  const input = document.getElementById('scanner-access-code');
+                                  if (input) input.focus();
+                                }, 100);
+                              }
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition-colors"
+                        >
+                          {FEATURE_MAP[activeFeature].ctaLabel}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveFeature(null)}
+                          className="px-3 py-1.5 text-slate-400 hover:text-slate-200 text-sm font-medium rounded-lg transition-colors"
+                        >
+                          Genel Bakışa Dön
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div
                 id="ozellikler"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-white/15"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-4 mt-4 border-t border-white/15"
               >
                 {Object.entries(FEATURE_MAP).map(([key, feature]) => (
                   <button
                     key={key}
                     type="button"
                     onClick={() => selectFeature(key as FeatureKey)}
-                    className={`flex items-start gap-3 p-4 rounded-xl transition-all ${
+                    className={`text-left flex items-start gap-2.5 p-3 rounded-xl transition-all cursor-pointer ${
                       activeFeature === key
                         ? 'ring-2 ring-blue-400 bg-white/15'
                         : 'bg-white/5 hover:bg-white/10'
@@ -256,8 +323,8 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                     {key === 'drive' && <CloudUpload className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />}
                     <div>
                       <p className="text-sm font-semibold text-white">{feature.title}</p>
-                      <p className="text-xs text-slate-200 mt-0.5">
-                        {feature.description}
+                      <p className="text-xs text-slate-200 mt-0.5 line-clamp-1">
+                        {feature.shortDesc}
                       </p>
                     </div>
                   </button>
@@ -269,10 +336,10 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
           {/* Right Auth Portal (first on mobile for instant gate login) */}
           <section
             id="giris-paneli"
-            className="order-1 lg:order-2 lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 flex flex-col justify-between"
+            className="order-1 lg:order-2 lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col justify-between"
           >
             <div>
-              <div className="mb-6">
+              <div className="mb-4">
                 <h2 className="text-2xl font-bold text-slate-950 tracking-tight">
                   Sisteme Giriş Yapın
                 </h2>
@@ -283,7 +350,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
 
               {/* Segmented Role Selector */}
               <div
-                className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-7"
+                className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5"
                 role="tablist"
                 aria-label="Giriş türü seçimi"
               >
@@ -316,12 +383,12 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               </div>
 
               {authTab === 'owner' ? (
-                <div className="space-y-6">
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-5 space-y-3">
+                <div className="space-y-4">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
                     <p className="text-sm font-semibold text-slate-900">
                       Google hesabınızla bağlandığınızda açılan özellikler
                     </p>
-                    <ul className="space-y-2 text-sm text-slate-600">
+                    <ul className="space-y-1.5 text-sm text-slate-600">
                       <li className="flex items-center gap-2.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
                         <span>Canlı etkinlik panosu, grafikler ve anlık QR takibi</span>
@@ -395,7 +462,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                   </p>
                 </div>
               ) : (
-                <form onSubmit={handleScannerSubmit} className="space-y-5" noValidate>
+                <form onSubmit={handleScannerSubmit} className="space-y-4" noValidate>
                   <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-4 py-3 text-sm text-blue-900">
                     E-posta adresine gerek yoktur. Etkinlik sahibinin size ilettiği yetki kodunu ve özel şifreyi girerek doğrudan QR okuma ekranına geçin.
                   </div>
@@ -517,7 +584,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               </div>
             )}
 
-            <div className="mt-8 pt-5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
                 Excel &amp; PDF Raporlama
