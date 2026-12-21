@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Camera,
   CloudUpload,
@@ -6,6 +6,8 @@ import {
   KeyRound,
   ShieldCheck,
   WifiOff,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { EVENT_COVERS } from '../types/event';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -29,6 +31,89 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
   const [scannerLoading, setScannerLoading] = useState(false);
   const [scannerError, setScannerError] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [activeFeature, setActiveFeature] = useState<FeatureKey | null>(null);
+
+  // Feature catalog
+  type FeatureKey = 'scanner' | 'codes' | 'offline' | 'drive';
+
+  const FEATURE_MAP: Record<FeatureKey, {
+    label: string;
+    title: string;
+    description: string;
+    highlights: string[];
+    targetTab: 'owner' | 'scanner';
+    ctaLabel: string;
+  }> = {
+    scanner: {
+      label: 'QR Tarayıcı',
+      title: 'Kesintisiz QR Kamera',
+      description: 'Açılıp kapanmadan arka planda sürekli hazır bekler. Etkinlikteki herhangi bir kapıdan giriş kontrolü yapabilirsiniz.',
+      highlights: [
+        'Açılıp kapanmadan arka planda sürekli hazır bekler',
+        'Kamera aydınlatma ve odaklama ile yüksek doğruluk',
+        'Görevliler e-posta olmadan kod ve şifreyle bağlanır'
+      ],
+      targetTab: 'scanner',
+      ctaLabel: 'QR Okuyucu ile Giriş Yap'
+    },
+    codes: {
+      label: 'Yetki Kodları',
+      title: 'Özel Kapı Yetkileri',
+      description: 'Görevliler e-posta olmadan kod ve şifreyle bağlanır. Etkinlik sahibi, görevlilere özel yetki tanımlayabilir.',
+      highlights: [
+        'E-posta gerektirmeden görevli girişleri',
+        'Yetki kodları ve özel şifrelerle kontrol',
+        'Etkinlik sahibi tarafından tanımlanabilen görevli roller'
+      ],
+      targetTab: 'scanner',
+      ctaLabel: 'Görevli Kodunu Gir'
+    },
+    offline: {
+      label: 'Çevrimdışı Mod',
+      title: 'Çevrimdışı Senkronizasyon',
+      description: 'İnternet kopsa da okutur, gelince otomatik eşitler. Etkinlikteki tüm giriş kontrolü çevrimdışı modda çalışabilir.',
+      highlights: [
+        'İnternet kesilse bile okuma yapar',
+        'İnternet geldiğinde otomatik senkronize eder',
+        'Etkinlikteki tüm giriş kontrolü çevrimdışı modda çalışabilir'
+      ],
+      targetTab: 'owner',
+      ctaLabel: 'Etkinlik Sahibi Olarak Giriş Yap'
+    },
+    drive: {
+      label: 'Drive Yedekleme',
+      title: 'Drive, Sheets & Excel/PDF',
+      description: 'Otomatik Drive yedeği, canlı Google Sheets ve toplu Excel içe aktarımı. Etkinlik verilerinizi güvenli bir şekilde saklayın.',
+      highlights: [
+        'Otomatik Google Drive yedekleme',
+        'Canlı Google Sheets senkronizasyonu',
+        'Toplu Excel/CSV bilet yükleme ve raporlama'
+      ],
+      targetTab: 'owner',
+      ctaLabel: 'Google ile Bağlan'
+    }
+  };
+
+  const selectFeature = (key: FeatureKey) => {
+    setActiveFeature(key);
+    setAuthTab(FEATURE_MAP[key].targetTab);
+    
+    // Scroll to feature details after a tick
+    requestAnimationFrame(() => {
+      const element = document.getElementById('ozellikler-detay');
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  };
+
+  // Reset feature when clicking logo
+  const resetFeature = () => {
+    setActiveFeature(null);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  };
 
   const handleScannerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,37 +147,29 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
       {/* Clean 3-Zone Top Bar */}
       <header className="w-full bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#top"
+          <button
+            type="button"
+            onClick={resetFeature}
             className="text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0"
           >
             KapıQR
-          </a>
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-            <a
-              href="#ozellikler"
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
-            >
-              QR Tarayıcı
-            </a>
-            <a
-              href="#ozellikler"
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
-            >
-              Yetki Kodları
-            </a>
-            <a
-              href="#ozellikler"
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
-            >
-              Çevrimdışı Mod
-            </a>
-            <a
-              href="#ozellikler"
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
-            >
-              Drive Yedekleme
-            </a>
+          </button>
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+            {Object.entries(FEATURE_MAP).map(([key, feature]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => selectFeature(key as FeatureKey)}
+                aria-pressed={activeFeature === key}
+                className={`px-3 py-1.5 rounded-lg transition-colors ${
+                  activeFeature === key
+                    ? 'text-blue-700 bg-blue-50'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+                }`}
+              >
+                {feature.label}
+              </button>
+            ))}
           </nav>
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="light" compact />
@@ -107,6 +184,25 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               Görevli Girişi
             </button>
           </div>
+        </div>
+        
+        {/* Mobile scrollable feature strip */}
+        <div className="md:hidden flex items-center gap-2 overflow-x-auto px-4 pb-3 border-t border-slate-100 pt-2">
+          {Object.entries(FEATURE_MAP).map(([key, feature]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => selectFeature(key as FeatureKey)}
+              aria-pressed={activeFeature === key}
+              className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
+                activeFeature === key
+                  ? 'text-blue-700 bg-blue-50'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+              }`}
+            >
+              {feature.label}
+            </button>
+          ))}
         </div>
       </header>
 
@@ -143,42 +239,29 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                 id="ozellikler"
                 className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-white/15"
               >
-                <div className="flex items-start gap-3">
-                  <Camera className="w-5 h-5 text-blue-300 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">Kesintisiz QR Kamera</p>
-                    <p className="text-xs text-slate-200 mt-0.5">
-                      Açılıp kapanmadan arka planda sürekli hazır bekler.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <ShieldCheck className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">Özel Kapı Yetkileri</p>
-                    <p className="text-xs text-slate-200 mt-0.5">
-                      Görevliler e-posta olmadan kod ve şifreyle bağlanır.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <WifiOff className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">Çevrimdışı Senkronizasyon</p>
-                    <p className="text-xs text-slate-200 mt-0.5">
-                      İnternet kopsa da okutur, gelince otomatik eşitler.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <CloudUpload className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">Drive, Sheets &amp; Excel/PDF</p>
-                    <p className="text-xs text-slate-200 mt-0.5">
-                      Otomatik Drive yedeği, canlı Google Sheets ve toplu Excel içe aktarımı.
-                    </p>
-                  </div>
-                </div>
+                {Object.entries(FEATURE_MAP).map(([key, feature]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => selectFeature(key as FeatureKey)}
+                    className={`flex items-start gap-3 p-4 rounded-xl transition-all ${
+                      activeFeature === key
+                        ? 'ring-2 ring-blue-400 bg-white/15'
+                        : 'bg-white/5 hover:bg-white/10'
+                    }`}
+                  >
+                    {key === 'scanner' && <Camera className="w-5 h-5 text-blue-300 shrink-0 mt-0.5" />}
+                    {key === 'codes' && <ShieldCheck className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5" />}
+                    {key === 'offline' && <WifiOff className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />}
+                    {key === 'drive' && <CloudUpload className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />}
+                    <div>
+                      <p className="text-sm font-semibold text-white">{feature.title}</p>
+                      <p className="text-xs text-slate-200 mt-0.5">
+                        {feature.description}
+                      </p>
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           </section>
@@ -373,6 +456,66 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                 </form>
               )}
             </div>
+
+            {/* Feature spotlight panel */}
+            {activeFeature && (
+              <div 
+                id="ozellikler-detay" 
+                className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 shadow-xs"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="shrink-0 mt-1">
+                    {activeFeature === 'scanner' && <Camera className="w-8 h-8 text-blue-600" />}
+                    {activeFeature === 'codes' && <ShieldCheck className="w-8 h-8 text-emerald-600" />}
+                    {activeFeature === 'offline' && <WifiOff className="w-8 h-8 text-amber-600" />}
+                    {activeFeature === 'drive' && <CloudUpload className="w-8 h-8 text-rose-600" />}
+                  </div>
+                  <div className="flex-1">
+                    <h3 className="text-xl font-bold text-slate-950">{FEATURE_MAP[activeFeature].title}</h3>
+                    <p className="text-slate-700 mt-2">{FEATURE_MAP[activeFeature].description}</p>
+                    
+                    <div className="mt-4 space-y-2">
+                      {FEATURE_MAP[activeFeature].highlights.map((highlight, index) => (
+                        <div key={index} className="flex items-start gap-2">
+                          <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0 mt-0.5" />
+                          <span className="text-sm text-slate-700">{highlight}</span>
+                        </div>
+                      ))}
+                    </div>
+                    
+                    <div className="mt-6 flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthTab(FEATURE_MAP[activeFeature].targetTab);
+                          const panel = document.getElementById('giris-paneli');
+                          if (panel) {
+                            panel.scrollIntoView({ behavior: 'smooth' });
+                            // Focus access code field if needed
+                            if (FEATURE_MAP[activeFeature].targetTab === 'scanner') {
+                              setTimeout(() => {
+                                const input = document.getElementById('scanner-access-code');
+                                if (input) input.focus();
+                              }, 100);
+                            }
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition-colors"
+                      >
+                        {FEATURE_MAP[activeFeature].ctaLabel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveFeature(null)}
+                        className="px-4 py-2 text-slate-600 hover:text-slate-800 text-sm font-medium rounded-lg transition-colors"
+                      >
+                        Kapat
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="mt-8 pt-5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
