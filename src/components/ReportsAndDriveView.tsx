@@ -106,23 +106,23 @@ export const ReportsAndDriveView: React.FC<ReportsAndDriveViewProps> = ({
   }, [scans, search, resultFilter, categoryFilter]);
 
   const handleExcelExport = () => {
-    const fileName = exportEventReportExcel({
+    void exportEventReportExcel({
       event,
       analytics,
       scans: filteredScans,
       tickets,
     });
-    setExportNotice(`Excel raporu indirildi: ${fileName}`);
+    setExportNotice('Excel raporu indiriliyor...');
     setTimeout(() => setExportNotice(null), 4000);
   };
 
   const handlePdfExport = () => {
-    const fileName = exportEventReportPdf({
+    void exportEventReportPdf({
       event,
       analytics,
       scans: filteredScans,
     });
-    setExportNotice(`PDF raporu indirildi: ${fileName}`);
+    setExportNotice('PDF raporu indiriliyor...');
     setTimeout(() => setExportNotice(null), 4000);
   };
 

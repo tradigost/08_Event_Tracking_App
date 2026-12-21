@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import type {
   DashboardAnalytics,
   EventRecord,
@@ -64,12 +61,13 @@ function pdfSafeTr(text: string): string {
     .replace(/·/g, '|');
 }
 
-export function exportEventReportExcel(params: {
+export async function exportEventReportExcel(params: {
   event: EventRecord;
   analytics: DashboardAnalytics;
   scans: ScanLogRecord[];
   tickets: TicketRecord[];
-}): string {
+}): Promise<void> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Özet Rapor
@@ -162,14 +160,17 @@ export function exportEventReportExcel(params: {
 
   const fileName = `KapiQR_${safeFileSlug(params.event.title)}_Rapor.xlsx`;
   XLSX.writeFile(wb, fileName);
-  return fileName;
 }
 
-export function exportEventReportPdf(params: {
+export async function exportEventReportPdf(params: {
   event: EventRecord;
   analytics: DashboardAnalytics;
   scans: ScanLogRecord[];
-}): string {
+}): Promise<void> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
 
   // Header band
@@ -268,5 +269,4 @@ export function exportEventReportPdf(params: {
 
   const fileName = `KapiQR_${safeFileSlug(params.event.title)}_Rapor.pdf`;
   doc.save(fileName);
-  return fileName;
 }

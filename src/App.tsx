@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BarChart3,
@@ -54,19 +54,21 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { SignedOutPortal } from './components/SignedOutPortal';
-import { OwnerDashboardView } from './components/OwnerDashboardView';
-import { ContinuousQrScanner } from './components/ContinuousQrScanner';
-import { TicketsManagerView } from './components/TicketsManagerView';
-import { ScannersPermissionsView } from './components/ScannersPermissionsView';
-import { ReportsAndDriveView } from './components/ReportsAndDriveView';
-import { ScannerTerminalWorkspace } from './components/ScannerTerminalWorkspace';
-import { CreateEventModal } from './components/CreateEventModal';
-import { GuestRegistrationView } from './components/GuestRegistrationView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useOwnerAuth } from './hooks/useOwnerAuth';
 import { useEventWorkspace } from './hooks/useEventWorkspace';
 import { useNetworkStatus, useOfflineSync } from './hooks/useOfflineSync';
 import { useWorkspaceBackup } from './hooks/useWorkspaceBackup';
+
+// Lazy load heavy components
+const OwnerDashboardView = lazy(() => import('./components/OwnerDashboardView').then((m) => ({ default: m.OwnerDashboardView })));
+const ContinuousQrScanner = lazy(() => import('./components/ContinuousQrScanner').then((m) => ({ default: m.ContinuousQrScanner })));
+const TicketsManagerView = lazy(() => import('./components/TicketsManagerView').then((m) => ({ default: m.TicketsManagerView })));
+const ScannersPermissionsView = lazy(() => import('./components/ScannersPermissionsView').then((m) => ({ default: m.ScannersPermissionsView })));
+const ReportsAndDriveView = lazy(() => import('./components/ReportsAndDriveView').then((m) => ({ default: m.ReportsAndDriveView })));
+const ScannerTerminalWorkspace = lazy(() => import('./components/ScannerTerminalWorkspace').then((m) => ({ default: m.ScannerTerminalWorkspace })));
+const CreateEventModal = lazy(() => import('./components/CreateEventModal').then((m) => ({ default: m.CreateEventModal })));
+const GuestRegistrationView = lazy(() => import('./components/GuestRegistrationView').then((m) => ({ default: m.GuestRegistrationView })));
 
 type OwnerTab = 'dashboard' | 'scanner' | 'tickets' | 'scanners' | 'reports';
 
@@ -90,6 +92,9 @@ function KapıQRApp() {
   const [registerEventId, setRegisterEventId] = useState<string | null>(() =>
     getRegisterEventIdFromUrl()
   );
+
+  // Ensure registerEventId is not null before passing to GuestRegistrationView
+  const effectiveRegisterEventId = registerEventId || '';
 
   useEffect(() => {
     const onPopState = () => setRegisterEventId(getRegisterEventIdFromUrl());
@@ -225,10 +230,12 @@ function KapıQRApp() {
   // Public Guest Self-Registration Route (?register=<eventId>) — no login required!
   if (registerEventId) {
     return (
-      <GuestRegistrationView
-        eventId={registerEventId}
-        onExitToHome={exitGuestRegistration}
-      />
+      <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+        <GuestRegistrationView
+          eventId={registerEventId}
+          onExitToHome={exitGuestRegistration}
+        />
+      </Suspense>
     );
   }
 
@@ -535,273 +542,283 @@ function KapıQRApp() {
               />
 
               {activeTab === 'dashboard' && (
-                <OwnerDashboardView
-                  event={activeEvent}
-                  analytics={analytics}
-                  scans={combinedScans}
-                  scanners={scanners}
-                  pendingOfflineCount={pendingOfflineQueue.length}
-                  onOpenScanner={() => setActiveTab('scanner')}
-                  onOpenReports={() => setActiveTab('reports')}
-                  onOpenTickets={() => setActiveTab('tickets')}
-                />
+                <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+                  <OwnerDashboardView
+                    event={activeEvent}
+                    analytics={analytics}
+                    scans={combinedScans}
+                    scanners={scanners}
+                    pendingOfflineCount={pendingOfflineQueue.length}
+                    onOpenScanner={() => setActiveTab('scanner')}
+                    onOpenReports={() => setActiveTab('reports')}
+                    onOpenTickets={() => setActiveTab('tickets')}
+                  />
+                </Suspense>
               )}
 
               {activeTab === 'tickets' && (
-                <TicketsManagerView
-                  event={activeEvent}
-                  tickets={tickets}
-                  onCreateTicket={async (data) => {
-                    await createTicketDoc({
-                      eventId: activeEvent.id,
-                      ownerId: ownerUser.uid,
-                      ...data,
-                    });
-                    showToast(`Bilet oluşturuldu: ${data.code}`);
-                  }}
-                  onBulkImportTickets={async (rows) => {
-                    const count = await batchCreateImportedTickets(
-                      activeEvent.id,
-                      ownerUser.uid,
-                      rows
-                    );
-                    showToast(`${count} bilet toplu olarak içe aktarıldı.`);
-                  }}
-                  onUpdateRegistrationSettings={async (settings) => {
-                    await updateEventRegistrationSettings(activeEvent.id, settings);
-                    showToast(
-                      settings.selfRegistrationEnabled
-                        ? 'Misafir kendi kayıt sayfası açıldı.'
-                        : 'Misafir kendi kayıt sayfası kapatıldı.'
-                    );
-                  }}
-                  onSeedStarterTickets={async () => {
-                    await batchCreateStarterTickets(activeEvent.id, ownerUser.uid);
-                    showToast('8 örnek QR bilet oluşturuldu.');
-                  }}
-                  onToggleRevoke={async (ticket) => {
-                    await updateTicketStatusDoc(activeEvent.id, ticket.id, 'revoked');
-                    showToast(`${ticket.code} bileti iptal edildi.`);
-                  }}
-                  onDeleteTicket={(ticket) => {
-                    setConfirmModal({
-                      title: 'Bileti Sil',
-                      description: `${ticket.holderName} (${ticket.code}) biletini kalıcı olarak silmek istediğinize emin misiniz?`,
-                      confirmLabel: 'Bileti Sil',
-                      variant: 'danger',
-                      action: async () => {
-                        await deleteTicketDoc(activeEvent.id, ticket.id);
-                        showToast('Bilet silindi.');
-                      },
-                    });
-                  }}
-                />
+                <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+                  <TicketsManagerView
+                    event={activeEvent}
+                    tickets={tickets}
+                    onCreateTicket={async (data) => {
+                      await createTicketDoc({
+                        eventId: activeEvent.id,
+                        ownerId: ownerUser.uid,
+                        ...data,
+                      });
+                      showToast(`Bilet oluşturuldu: ${data.code}`);
+                    }}
+                    onBulkImportTickets={async (rows) => {
+                      const count = await batchCreateImportedTickets(
+                        activeEvent.id,
+                        ownerUser.uid,
+                        rows
+                      );
+                      showToast(`${count} bilet toplu olarak içe aktarıldı.`);
+                    }}
+                    onUpdateRegistrationSettings={async (settings) => {
+                      await updateEventRegistrationSettings(activeEvent.id, settings);
+                      showToast(
+                        settings.selfRegistrationEnabled
+                          ? 'Misafir kendi kayıt sayfası açıldı.'
+                          : 'Misafir kendi kayıt sayfası kapatıldı.'
+                      );
+                    }}
+                    onSeedStarterTickets={async () => {
+                      await batchCreateStarterTickets(activeEvent.id, ownerUser.uid);
+                      showToast('8 örnek QR bilet oluşturuldu.');
+                    }}
+                    onToggleRevoke={async (ticket) => {
+                      await updateTicketStatusDoc(activeEvent.id, ticket.id, 'revoked');
+                      showToast(`${ticket.code} bileti iptal edildi.`);
+                    }}
+                    onDeleteTicket={(ticket) => {
+                      setConfirmModal({
+                        title: 'Bileti Sil',
+                        description: `${ticket.holderName} (${ticket.code}) biletini kalıcı olarak silmek istediğinize emin misiniz?`,
+                        confirmLabel: 'Bileti Sil',
+                        variant: 'danger',
+                        action: async () => {
+                          await deleteTicketDoc(activeEvent.id, ticket.id);
+                          showToast('Bilet silindi.');
+                        },
+                      });
+                    }}
+                  />
+                </Suspense>
               )}
 
               {activeTab === 'scanners' && (
-                <ScannersPermissionsView
-                  scanners={scanners}
-                  onCreateScanner={async (data) => {
-                    const passcodeHash = await hashScannerPasscodeOnServer(data.passcode);
-                    await createScannerDoc({
-                      eventId: activeEvent.id,
-                      ownerId: ownerUser.uid,
-                      label: data.label,
-                      gateName: data.gateName,
-                      accessCode: data.accessCode,
-                      passcodeHash,
-                      canScan: data.canScan,
-                      canManualCheckIn: data.canManualCheckIn,
-                      canAllowReEntry: data.canAllowReEntry,
-                      canViewLiveStats: data.canViewLiveStats,
-                      allowedCategories: data.allowedCategories,
-                    });
-                    showToast(`Görevli yetki kodu oluşturuldu: ${data.accessCode}`);
-                  }}
-                  onToggleActive={async (sc) => {
-                    await updateScannerPermissionsDoc(activeEvent.id, sc.id, {
-                      active: !sc.active,
-                    });
-                    showToast(
-                      `${sc.label} ${!sc.active ? 'aktifleştirildi' : 'devre dışı bırakıldı'}.`
-                    );
-                  }}
-                  onUpdatePermissions={async (sc, patch) => {
-                    await updateScannerPermissionsDoc(activeEvent.id, sc.id, patch);
-                    showToast(`${sc.label} yetkileri güncellendi.`);
-                  }}
-                  onDeleteScanner={(sc) => {
-                    setConfirmModal({
-                      title: 'Görevli Kodunu Sil',
-                      description: `${sc.label} (${sc.accessCode}) görevli erişimini kalıcı olarak silmek istediğinize emin misiniz?`,
-                      confirmLabel: 'Görevliyi Sil',
-                      variant: 'danger',
-                      action: async () => {
-                        await deleteScannerDoc(activeEvent.id, sc.id);
-                        showToast('Görevli yetki kodu silindi.');
-                      },
-                    });
-                  }}
-                />
+                <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+                  <ScannersPermissionsView
+                    scanners={scanners}
+                    onCreateScanner={async (data) => {
+                      const passcodeHash = await hashScannerPasscodeOnServer(data.passcode);
+                      await createScannerDoc({
+                        eventId: activeEvent.id,
+                        ownerId: ownerUser.uid,
+                        label: data.label,
+                        gateName: data.gateName,
+                        accessCode: data.accessCode,
+                        passcodeHash,
+                        canScan: data.canScan,
+                        canManualCheckIn: data.canManualCheckIn,
+                        canAllowReEntry: data.canAllowReEntry,
+                        canViewLiveStats: data.canViewLiveStats,
+                        allowedCategories: data.allowedCategories,
+                      });
+                      showToast(`Görevli yetki kodu oluşturuldu: ${data.accessCode}`);
+                    }}
+                    onToggleActive={async (sc) => {
+                      await updateScannerPermissionsDoc(activeEvent.id, sc.id, {
+                        active: !sc.active,
+                      });
+                      showToast(
+                        `${sc.label} ${!sc.active ? 'aktifleştirildi' : 'devre dışı bırakıldı'}.`
+                      );
+                    }}
+                    onUpdatePermissions={async (sc, patch) => {
+                      await updateScannerPermissionsDoc(activeEvent.id, sc.id, patch);
+                      showToast(`${sc.label} yetkileri güncellendi.`);
+                    }}
+                    onDeleteScanner={(sc) => {
+                      setConfirmModal({
+                        title: 'Görevli Kodunu Sil',
+                        description: `${sc.label} (${sc.accessCode}) görevli erişimini kalıcı olarak silmek istediğinize emin misiniz?`,
+                        confirmLabel: 'Görevliyi Sil',
+                        variant: 'danger',
+                        action: async () => {
+                          await deleteScannerDoc(activeEvent.id, sc.id);
+                          showToast('Görevli yetki kodu silindi.');
+                        },
+                      });
+                    }}
+                  />
+                </Suspense>
               )}
 
               {activeTab === 'reports' && (
-                <ReportsAndDriveView
-                  event={activeEvent}
-                  analytics={analytics}
-                  tickets={tickets}
-                  scans={combinedScans}
-                  hasDriveToken={Boolean(driveToken)}
-                  driveFiles={driveFiles}
-                  driveLoading={driveLoading}
-                  driveBackingUp={driveBackingUp}
-                  driveError={driveError}
-                  sheetsSyncing={sheetsSyncing}
-                  sheetsError={sheetsError}
-                  onReconnectDrive={handleReconnectDrive}
-                  onRefreshDriveFiles={loadDriveFiles}
-                  onRequestCreateSpreadsheet={() => {
-                    setConfirmModal({
-                      title: 'Canlı Google Sheets Tablosu Oluştur',
-                      description: `Google hesabınızda "${activeEvent.title}" için Özet, QR Okumaları ve Katılımcılar sekmelerini içeren yeni bir Google E-Tablo oluşturulup güncel verilerle doldurulacaktır.`,
-                      confirmLabel: 'Tablo Oluştur ve Eşitle',
-                      variant: 'primary',
-                      action: async () => {
-                        setSheetsSyncing(true);
-                        setSheetsError(null);
-                        try {
-                          const { spreadsheetId, spreadsheetUrl } = await createEventSpreadsheet(
-                            activeEvent.title
-                          );
-                          await performSheetsSync(false, {
-                            id: spreadsheetId,
-                            url: spreadsheetUrl,
-                            enabled: true,
-                          });
-                        } catch (err) {
-                          if (err instanceof DriveAuthExpiredError) {
-                            setDriveToken(null);
-                            setSheetsError(err.message);
-                          } else {
-                            setSheetsError(
-                              err instanceof Error
-                                ? err.message
-                                : 'Google Sheets tablosu oluşturulamadı.'
-                            );
-                          }
-                        } finally {
-                          setSheetsSyncing(false);
-                        }
-                      },
-                    });
-                  }}
-                  onToggleAutoSheetsSync={(nextEnabled) => {
-                    if (!activeEvent.spreadsheetId) return;
-                    void updateEventSheetsSettings(activeEvent.id, {
-                      sheetsSyncEnabled: nextEnabled,
-                      spreadsheetId: activeEvent.spreadsheetId,
-                      spreadsheetUrl: activeEvent.spreadsheetUrl ?? '',
-                      lastSheetsSyncAt: activeEvent.lastSheetsSyncAt ?? '',
-                    });
-                    showToast(
-                      nextEnabled
-                        ? 'Google Sheets canlı otomatik senkronizasyon açıldı.'
-                        : 'Google Sheets otomatik senkronizasyon duraklatıldı.'
-                    );
-                  }}
-                  onRequestManualSheetsSync={() => {
-                    setConfirmModal({
-                      title: 'Google Sheets Tablosunu Güncelle',
-                      description: `Bağlı Google Sheets dosyasındaki Özet, QR Okumaları (${combinedScans.length} kayıt) ve Katılımcılar (${tickets.length} bilet) sekmeleri güncel verilerle yenilenecektir.`,
-                      confirmLabel: 'Şimdi Eşitle',
-                      variant: 'primary',
-                      action: async () => {
-                        await performSheetsSync(false);
-                      },
-                    });
-                  }}
-                  onToggleAutoBackup={(nextEnabled) => {
-                    if (nextEnabled) {
+                <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+                  <ReportsAndDriveView
+                    event={activeEvent}
+                    analytics={analytics}
+                    tickets={tickets}
+                    scans={combinedScans}
+                    hasDriveToken={Boolean(driveToken)}
+                    driveFiles={driveFiles}
+                    driveLoading={driveLoading}
+                    driveBackingUp={driveBackingUp}
+                    driveError={driveError}
+                    sheetsSyncing={sheetsSyncing}
+                    sheetsError={sheetsError}
+                    onReconnectDrive={handleReconnectDrive}
+                    onRefreshDriveFiles={loadDriveFiles}
+                    onRequestCreateSpreadsheet={() => {
                       setConfirmModal({
-                        title: 'Google Drive Otomatik Yedeklemeyi Aç',
-                        description:
-                          'Onayladığınızda etkinlik biletleri ve yeni QR okuma kayıtları Google Drive hesabınızdaki "KapıQR Yedekleri" klasörüne otomatik olarak yedeklenip güncellenecektir.',
-                        confirmLabel: 'Otomatik Yedeklemeyi Aç',
+                        title: 'Canlı Google Sheets Tablosu Oluştur',
+                        description: `Google hesabınızda "${activeEvent.title}" için Özet, QR Okumaları ve Katılımcılar sekmelerini içeren yeni bir Google E-Tablo oluşturulup güncel verilerle doldurulacaktır.`,
+                        confirmLabel: 'Tablo Oluştur ve Eşitle',
                         variant: 'primary',
                         action: async () => {
-                          await updateEventDriveSettings(activeEvent.id, {
-                            driveBackupEnabled: true,
-                            driveFolderId: activeEvent.driveFolderId,
-                            lastDriveBackupAt: activeEvent.lastDriveBackupAt,
-                          });
+                          setSheetsSyncing(true);
+                          setSheetsError(null);
+                          try {
+                            const { spreadsheetId, spreadsheetUrl } = await createEventSpreadsheet(
+                              activeEvent.title
+                            );
+                            await performSheetsSync(false, {
+                              id: spreadsheetId,
+                              url: spreadsheetUrl,
+                              enabled: true,
+                            });
+                          } catch (err) {
+                            if (err instanceof DriveAuthExpiredError) {
+                              setDriveToken(null);
+                              setSheetsError(err.message);
+                            } else {
+                              setSheetsError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Google Sheets tablosu oluşturulamadı.'
+                              );
+                            }
+                          } finally {
+                            setSheetsSyncing(false);
+                          }
+                        },
+                      });
+                    }}
+                    onToggleAutoSheetsSync={(nextEnabled) => {
+                      if (!activeEvent.spreadsheetId) return;
+                      void updateEventSheetsSettings(activeEvent.id, {
+                        sheetsSyncEnabled: nextEnabled,
+                        spreadsheetId: activeEvent.spreadsheetId,
+                        spreadsheetUrl: activeEvent.spreadsheetUrl ?? '',
+                        lastSheetsSyncAt: activeEvent.lastSheetsSyncAt ?? '',
+                      });
+                      showToast(
+                        nextEnabled
+                          ? 'Google Sheets canlı otomatik senkronizasyon açıldı.'
+                          : 'Google Sheets otomatik senkronizasyon duraklatıldı.'
+                      );
+                    }}
+                    onRequestManualSheetsSync={() => {
+                      setConfirmModal({
+                        title: 'Google Sheets Tablosunu Güncelle',
+                        description: `Bağlı Google Sheets dosyasındaki Özet, QR Okumaları (${combinedScans.length} kayıt) ve Katılımcılar (${tickets.length} bilet) sekmeleri güncel verilerle yenilenecektir.`,
+                        confirmLabel: 'Şimdi Eşitle',
+                        variant: 'primary',
+                        action: async () => {
+                          await performSheetsSync(false);
+                        },
+                      });
+                    }}
+                    onToggleAutoBackup={(nextEnabled) => {
+                      if (nextEnabled) {
+                        setConfirmModal({
+                          title: 'Google Drive Otomatik Yedeklemeyi Aç',
+                          description:
+                            'Onayladığınızda etkinlik biletleri ve yeni QR okuma kayıtları Google Drive hesabınızdaki "KapıQR Yedekleri" klasörüne otomatik olarak yedeklenip güncellenecektir.',
+                          confirmLabel: 'Otomatik Yedeklemeyi Aç',
+                          variant: 'primary',
+                          action: async () => {
+                            await updateEventDriveSettings(activeEvent.id, {
+                              driveBackupEnabled: true,
+                              driveFolderId: activeEvent.driveFolderId,
+                              lastDriveBackupAt: activeEvent.lastDriveBackupAt,
+                            });
+                            await performDriveBackup(false);
+                          },
+                        });
+                      } else {
+                        void updateEventDriveSettings(activeEvent.id, {
+                          driveBackupEnabled: false,
+                          driveFolderId: activeEvent.driveFolderId,
+                          lastDriveBackupAt: activeEvent.lastDriveBackupAt,
+                        });
+                        showToast('Otomatik Drive yedekleme duraklatıldı.');
+                      }
+                    }}
+                    onRequestManualBackup={() => {
+                      const hasExisting = driveFiles.length > 0;
+                      setConfirmModal({
+                        title: hasExisting
+                          ? 'Google Drive Yedeğini Güncelle'
+                          : "Google Drive'a Yedek Oluştur",
+                        description: hasExisting
+                          ? `"${driveFiles[0].name}" dosyası güncel ${tickets.length} bilet ve ${combinedScans.length} QR okuma kaydıyla güncellenecektir. Devam etmek istiyor musunuz?`
+                          : `Google Drive hesabınızda "KapıQR Yedekleri" klasörüne güncel etkinlik yedeği (${tickets.length} bilet, ${combinedScans.length} okuma) yüklenecektir.`,
+                        confirmLabel: hasExisting ? 'Yedeği Güncelle' : 'Yedekle',
+                        variant: 'primary',
+                        action: async () => {
                           await performDriveBackup(false);
                         },
                       });
-                    } else {
-                      void updateEventDriveSettings(activeEvent.id, {
-                        driveBackupEnabled: false,
-                        driveFolderId: activeEvent.driveFolderId,
-                        lastDriveBackupAt: activeEvent.lastDriveBackupAt,
+                    }}
+                    onRequestDeleteDriveFile={(file) => {
+                      setConfirmModal({
+                        title: 'Google Drive Yedeğini Sil',
+                        description: `"${file.name}" dosyasını Google Drive hesabınızdan kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`,
+                        confirmLabel: "Drive'dan Sil",
+                        variant: 'danger',
+                        action: async () => {
+                          await deleteDriveBackupFile(file.id);
+                          setDriveFiles((prev) => prev.filter((f) => f.id !== file.id));
+                          showToast(`Drive yedeği silindi: ${file.name}`);
+                        },
                       });
-                      showToast('Otomatik Drive yedekleme duraklatıldı.');
-                    }
-                  }}
-                  onRequestManualBackup={() => {
-                    const hasExisting = driveFiles.length > 0;
-                    setConfirmModal({
-                      title: hasExisting
-                        ? 'Google Drive Yedeğini Güncelle'
-                        : "Google Drive'a Yedek Oluştur",
-                      description: hasExisting
-                        ? `"${driveFiles[0].name}" dosyası güncel ${tickets.length} bilet ve ${combinedScans.length} QR okuma kaydıyla güncellenecektir. Devam etmek istiyor musunuz?`
-                        : `Google Drive hesabınızda "KapıQR Yedekleri" klasörüne güncel etkinlik yedeği (${tickets.length} bilet, ${combinedScans.length} okuma) yüklenecektir.`,
-                      confirmLabel: hasExisting ? 'Yedeği Güncelle' : 'Yedekle',
-                      variant: 'primary',
-                      action: async () => {
-                        await performDriveBackup(false);
-                      },
-                    });
-                  }}
-                  onRequestDeleteDriveFile={(file) => {
-                    setConfirmModal({
-                      title: 'Google Drive Yedeğini Sil',
-                      description: `"${file.name}" dosyasını Google Drive hesabınızdan kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`,
-                      confirmLabel: "Drive'dan Sil",
-                      variant: 'danger',
-                      action: async () => {
-                        await deleteDriveBackupFile(file.id);
-                        setDriveFiles((prev) => prev.filter((f) => f.id !== file.id));
-                        showToast(`Drive yedeği silindi: ${file.name}`);
-                      },
-                    });
-                  }}
-                />
+                    }}
+                  />
+                </Suspense>
               )}
             </>
           )}
         </main>
       </div>
 
-      <CreateEventModal
-        open={createEventOpen}
-        onClose={() => setCreateEventOpen(false)}
-        onCreate={async (data: {
-          title: string;
-          venue: string;
-          eventDate: string;
-          capacity: number;
-          coverKey: EventCoverKey;
-        }) => {
-          const created = await createEventDoc({
-            ownerId: ownerUser.uid,
-            ownerEmail: ownerUser.email || '',
-            ...data,
-          });
-          setSelectedEventId(created.id);
-          setActiveTab('dashboard');
-          showToast(`Etkinlik oluşturuldu: ${created.title}`);
-        }}
-      />
+      <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+        <CreateEventModal
+          open={createEventOpen}
+          onClose={() => setCreateEventOpen(false)}
+          onCreate={async (data: {
+            title: string;
+            venue: string;
+            eventDate: string;
+            capacity: number;
+            coverKey: EventCoverKey;
+          }) => {
+            const created = await createEventDoc({
+              ownerId: ownerUser.uid,
+              ownerEmail: ownerUser.email || '',
+              ...data,
+            });
+            setSelectedEventId(created.id);
+            setActiveTab('dashboard');
+            showToast(`Etkinlik oluşturuldu: ${created.title}`);
+          }}
+        />
+      </Suspense>
 
       <ConfirmDialog
         open={Boolean(confirmModal)}

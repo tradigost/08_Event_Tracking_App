@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import {
   BLUEPRINT_LIMITS,
   TICKET_CATEGORIES,
@@ -312,6 +311,7 @@ export async function parseSpreadsheetFile(
   file: File,
   existingCodes: Iterable<string>
 ): Promise<BulkImportSummary> {
+  const XLSX = await import('xlsx');
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
@@ -332,7 +332,7 @@ export async function parseSpreadsheetFile(
   return parseTicketRows(rows, existingCodes);
 }
 
-export function downloadTicketImportTemplate(): void {
+export async function downloadTicketImportTemplate(): Promise<void> {
   const sampleRows = [
     {
       'Ad Soyad': 'Elif Korkmaz',
@@ -360,6 +360,7 @@ export function downloadTicketImportTemplate(): void {
     },
   ];
 
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(sampleRows);
   ws['!cols'] = [{ wch: 24 }, { wch: 16 }, { wch: 18 }, { wch: 20 }];

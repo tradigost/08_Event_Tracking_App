@@ -185,7 +185,7 @@ export const BulkTicketImportModal: React.FC<BulkTicketImportModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={downloadTicketImportTemplate}
+                onClick={() => void downloadTicketImportTemplate()}
                 className="mt-4 w-full py-2 px-3 rounded-xl bg-white hover:bg-emerald-100/60 border border-emerald-300 text-emerald-800 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
