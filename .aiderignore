@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dev-dist/
+data/
+coverage/
+package-lock.json
+bun.lock
+.env*
+firebase-applet-config.json
+firestore.rules
+security_spec.md
+public/*.png
+src/assets/images/*

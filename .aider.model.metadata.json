@@ -1,0 +1,27 @@
+{
+  "ollama_chat/muse-glimmer-1.5:latest": {
+    "max_input_tokens": 32768,
+    "max_output_tokens": 8192,
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0,
+    "litellm_provider": "ollama_chat",
+    "mode": "chat",
+    "supports_vision": true
+  },
+  "ollama_chat/qwen3-coder:30b": {
+    "max_input_tokens": 32768,
+    "max_output_tokens": 8192,
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0,
+    "litellm_provider": "ollama_chat",
+    "mode": "chat"
+  },
+  "ollama_chat/qwen4-35b-unsloth:latest": {
+    "max_input_tokens": 32768,
+    "max_output_tokens": 8192,
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0,
+    "litellm_provider": "ollama_chat",
+    "mode": "chat"
+  }
+}
