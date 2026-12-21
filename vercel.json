@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/[...route]"
+    },
+    {
+      "source": "/((?!api/|assets/|src/assets/|manifest\\.webmanifest|sw\\.js|registerSW\\.js|workbox-.*|pwa-.*|apple-touch-icon\\.png|icon\\.svg).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

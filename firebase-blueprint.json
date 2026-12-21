@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "Event": {
+      "title": "Event",
+      "description": "Etkinlik ana kaydı, misafir kayıt ayarları, Google Drive ve Google Sheets senkronizasyon ayarları",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "eventDate": { "type": "string", "maxLength": 40 },
+        "capacity": { "type": "number" },
+        "coverKey": { "type": "string", "enum": ["stage", "summit", "gala"] },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] },
+        "driveBackupEnabled": { "type": "boolean" },
+        "driveFolderId": { "type": "string", "maxLength": 128 },
+        "lastDriveBackupAt": { "type": "string", "maxLength": 40 },
+        "selfRegistrationEnabled": { "type": "boolean" },
+        "allowedRegistrationCategories": { "type": "array" },
+        "sheetsSyncEnabled": { "type": "boolean" },
+        "spreadsheetId": { "type": "string", "maxLength": 128 },
+        "spreadsheetUrl": { "type": "string", "maxLength": 300 },
+        "lastSheetsSyncAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerEmail",
+        "title",
+        "venue",
+        "eventDate",
+        "capacity",
+        "coverKey",
+        "status",
+        "driveBackupEnabled",
+        "driveFolderId",
+        "lastDriveBackupAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Etkinliğe ait QR bilet kaydı",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Z0-9\\-]+$" },
+        "holderName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["VIP", "Genel Giriş", "Sahne Önü", "Basın / Ekip"] },
+        "gate": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["valid", "checked_in", "revoked"] },
+        "checkInCount": { "type": "number" },
+        "lastCheckedInAt": { "type": "string", "maxLength": 40 },
+        "lastScannerName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "eventId",
+        "ownerId",
+        "code",
+        "holderName",
+        "category",
+        "gate",
+        "status",
+        "checkInCount",
+        "lastCheckedInAt",
+        "lastScannerName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScannerCredential": {
+      "title": "ScannerCredential",
+      "description": "E-posta gerektirmeyen kapı görevlisi yetki kodu ve izin profili",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "gateName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "accessCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "passcodeHash": { "type": "string", "minLength": 16, "maxLength": 200 },
+        "canScan": { "type": "boolean" },
+        "canManualCheckIn": { "type": "boolean" },
+        "canAllowReEntry": { "type": "boolean" },
+        "canViewLiveStats": { "type": "boolean" },
+        "allowedCategories": { "type": "array" },
+        "active": { "type": "boolean" },
+        "scanCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "eventId",
+        "ownerId",
+        "label",
+        "gateName",
+        "accessCode",
+        "passcodeHash",
+        "canScan",
+        "canManualCheckIn",
+        "canAllowReEntry",
+        "canViewLiveStats",
+        "allowedCategories",
+        "active",
+        "scanCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScanLog": {
+      "title": "ScanLog",
+      "description": "QR okuma işlem kaydı",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "holderName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 40 },
+        "result": { "type": "string", "enum": ["approved", "reentry", "duplicate", "invalid", "unauthorized_gate"] },
+        "reason": { "type": "string", "maxLength": 160 },
+        "scannerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "scannerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gateName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "source": { "type": "string", "enum": ["camera", "manual"] },
+        "offlineSynced": { "type": "boolean" },
+        "scannedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "eventId",
+        "ownerId",
+        "ticketCode",
+        "holderName",
+        "category",
+        "result",
+        "reason",
+        "scannerId",
+        "scannerName",
+        "gateName",
+        "source",
+        "offlineSynced",
+        "scannedAtIso",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Yönetici yetki kaydı",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Etkinlik sahibine ait etkinlik belgeleri"
+    },
+    "/events/{eventId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Etkinlik biletleri alt koleksiyonu"
+    },
+    "/events/{eventId}/scanners/{scannerId}": {
+      "schema": { "$ref": "#/entities/ScannerCredential" },
+      "description": "Etkinlik QR okuyucu yetki profilleri alt koleksiyonu"
+    },
+    "/events/{eventId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanLog" },
+      "description": "Etkinlik QR okuma geçmişi alt koleksiyonu"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Sistem yöneticileri koleksiyonu"
+    }
+  }
+}

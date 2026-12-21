@@ -1,0 +1,6 @@
+{
+  "name": "KapıQR — Etkinlik & QR Bilet Yönetimi",
+  "description": "Etkinlik girişleri için kesintisiz kamera QR bilet okuma, yetkili görevli kodları, çevrimdışı senkronizasyon, Google Drive otomatik yedekleme ve Excel/PDF raporlama platformu.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

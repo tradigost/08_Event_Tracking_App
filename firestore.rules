@@ -1,0 +1,355 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'altayyigitozan@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 64 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isEventOwner(eventId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/events/$(eventId)) &&
+        get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['VIP', 'Genel Giriş', 'Sahne Önü', 'Basın / Ekip'];
+    }
+
+    // Pillar 2: Validation Blueprints
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerEmail', 'title', 'venue', 'eventDate',
+          'capacity', 'coverKey', 'status', 'driveBackupEnabled',
+          'driveFolderId', 'lastDriveBackupAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerEmail', 'title', 'venue', 'eventDate',
+          'capacity', 'coverKey', 'status', 'driveBackupEnabled',
+          'driveFolderId', 'lastDriveBackupAt', 'selfRegistrationEnabled',
+          'allowedRegistrationCategories', 'sheetsSyncEnabled',
+          'spreadsheetId', 'spreadsheetUrl', 'lastSheetsSyncAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == eventId &&
+        isValidId(data.id) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerEmail is string && data.ownerEmail.size() <= 160 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 120 &&
+        data.eventDate is string && data.eventDate.size() <= 40 &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 500000 &&
+        data.coverKey in ['stage', 'summit', 'gala'] &&
+        data.status in ['active', 'paused', 'archived'] &&
+        data.driveBackupEnabled is bool &&
+        data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
+        data.lastDriveBackupAt is string && data.lastDriveBackupAt.size() <= 40 &&
+        (!('selfRegistrationEnabled' in data) || data.selfRegistrationEnabled is bool) &&
+        (!('allowedRegistrationCategories' in data) || (
+          data.allowedRegistrationCategories is list &&
+          data.allowedRegistrationCategories.size() >= 1 &&
+          data.allowedRegistrationCategories.size() <= 4 &&
+          data.allowedRegistrationCategories[0] is string &&
+          data.allowedRegistrationCategories.hasOnly(['VIP', 'Genel Giriş', 'Sahne Önü', 'Basın / Ekip'])
+        )) &&
+        (!('sheetsSyncEnabled' in data) || data.sheetsSyncEnabled is bool) &&
+        (!('spreadsheetId' in data) || (data.spreadsheetId is string && data.spreadsheetId.size() <= 128)) &&
+        (!('spreadsheetUrl' in data) || (data.spreadsheetUrl is string && data.spreadsheetUrl.size() <= 300)) &&
+        (!('lastSheetsSyncAt' in data) || (data.lastSheetsSyncAt is string && data.lastSheetsSyncAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data, eventId, ticketId) {
+      return data.keys().hasAll([
+          'id', 'eventId', 'ownerId', 'code', 'holderName', 'category',
+          'gate', 'status', 'checkInCount', 'lastCheckedInAt',
+          'lastScannerName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'eventId', 'ownerId', 'code', 'holderName', 'category',
+          'gate', 'status', 'checkInCount', 'lastCheckedInAt',
+          'lastScannerName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == ticketId &&
+        isValidId(data.id) &&
+        data.eventId == eventId &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        isValidCode(data.code) &&
+        data.holderName is string && data.holderName.size() >= 2 && data.holderName.size() <= 100 &&
+        isValidCategory(data.category) &&
+        data.gate is string && data.gate.size() >= 1 && data.gate.size() <= 60 &&
+        data.status in ['valid', 'checked_in', 'revoked'] &&
+        data.checkInCount is int && data.checkInCount >= 0 && data.checkInCount <= 100 &&
+        data.lastCheckedInAt is string && data.lastCheckedInAt.size() <= 40 &&
+        data.lastScannerName is string && data.lastScannerName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScanner(data, eventId, scannerId) {
+      return data.keys().hasAll([
+          'id', 'eventId', 'ownerId', 'label', 'gateName', 'accessCode',
+          'passcodeHash', 'canScan', 'canManualCheckIn', 'canAllowReEntry',
+          'canViewLiveStats', 'allowedCategories', 'active', 'scanCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'eventId', 'ownerId', 'label', 'gateName', 'accessCode',
+          'passcodeHash', 'canScan', 'canManualCheckIn', 'canAllowReEntry',
+          'canViewLiveStats', 'allowedCategories', 'active', 'scanCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == scannerId &&
+        isValidId(data.id) &&
+        data.eventId == eventId &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 80 &&
+        data.gateName is string && data.gateName.size() >= 1 && data.gateName.size() <= 60 &&
+        data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 32 &&
+        data.accessCode.matches('^[A-Z0-9\\-]+$') &&
+        data.passcodeHash is string && data.passcodeHash.size() >= 16 && data.passcodeHash.size() <= 200 &&
+        data.canScan is bool &&
+        data.canManualCheckIn is bool &&
+        data.canAllowReEntry is bool &&
+        data.canViewLiveStats is bool &&
+        data.allowedCategories is list &&
+        data.allowedCategories.size() >= 1 &&
+        data.allowedCategories.size() <= 4 &&
+        data.allowedCategories[0] is string &&
+        data.allowedCategories.hasOnly(['VIP', 'Genel Giriş', 'Sahne Önü', 'Basın / Ekip']) &&
+        data.active is bool &&
+        data.scanCount is int && data.scanCount >= 0 && data.scanCount <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScanLog(data, eventId, scanId) {
+      return data.keys().hasAll([
+          'id', 'eventId', 'ownerId', 'ticketCode', 'holderName', 'category',
+          'result', 'reason', 'scannerId', 'scannerName', 'gateName',
+          'source', 'offlineSynced', 'scannedAtIso', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'eventId', 'ownerId', 'ticketCode', 'holderName', 'category',
+          'result', 'reason', 'scannerId', 'scannerName', 'gateName',
+          'source', 'offlineSynced', 'scannedAtIso', 'createdAt'
+        ]) &&
+        data.id == scanId &&
+        isValidId(data.id) &&
+        data.eventId == eventId &&
+        isValidId(data.eventId) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ticketCode is string && data.ticketCode.size() >= 1 && data.ticketCode.size() <= 64 &&
+        data.holderName is string && data.holderName.size() <= 100 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.result in ['approved', 'reentry', 'duplicate', 'invalid', 'unauthorized_gate'] &&
+        data.reason is string && data.reason.size() <= 160 &&
+        data.scannerId is string && data.scannerId.size() >= 1 && data.scannerId.size() <= 64 &&
+        data.scannerName is string && data.scannerName.size() >= 1 && data.scannerName.size() <= 80 &&
+        data.gateName is string && data.gateName.size() >= 1 && data.gateName.size() <= 60 &&
+        data.source in ['camera', 'manual'] &&
+        data.offlineSynced is bool &&
+        data.scannedAtIso is string && data.scannedAtIso.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    // Admins collection (read own status only, writes locked out)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Events collection
+    match /events/{eventId} {
+      allow get: if isVerifiedUser() && isValidId(eventId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(eventId) &&
+        isValidEvent(incoming(), eventId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(eventId) &&
+        isValidEvent(incoming(), eventId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'archived' && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'venue', 'eventDate', 'capacity', 'coverKey', 'status', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['driveBackupEnabled', 'driveFolderId', 'lastDriveBackupAt', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['selfRegistrationEnabled', 'allowedRegistrationCategories', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['sheetsSyncEnabled', 'spreadsheetId', 'spreadsheetUrl', 'lastSheetsSyncAt', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(eventId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      // Tickets subcollection
+      match /tickets/{ticketId} {
+        allow get: if isVerifiedUser() && isValidId(eventId) && isValidId(ticketId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(eventId) &&
+          isValidId(ticketId) &&
+          isValidTicket(incoming(), eventId, ticketId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isEventOwner(eventId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(eventId) &&
+          isValidId(ticketId) &&
+          isValidTicket(incoming(), eventId, ticketId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().eventId == existing().eventId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid &&
+              existing().status != 'revoked' &&
+              isEventOwner(eventId) && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkInCount', 'lastCheckedInAt', 'lastScannerName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['holderName', 'category', 'gate', 'status', 'updatedAt'])
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(eventId) && isValidId(ticketId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+      }
+
+      // Scanners subcollection
+      match /scanners/{scannerId} {
+        allow get: if isVerifiedUser() && isValidId(eventId) && isValidId(scannerId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(eventId) &&
+          isValidId(scannerId) &&
+          isValidScanner(incoming(), eventId, scannerId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isEventOwner(eventId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(eventId) &&
+          isValidId(scannerId) &&
+          isValidScanner(incoming(), eventId, scannerId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().eventId == existing().eventId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid &&
+              isEventOwner(eventId) && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'label', 'gateName', 'passcodeHash', 'canScan', 'canManualCheckIn',
+                  'canAllowReEntry', 'canViewLiveStats', 'allowedCategories', 'active', 'updatedAt'
+                ]) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['scanCount', 'updatedAt'])
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(eventId) && isValidId(scannerId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+      }
+
+      // Scan Logs subcollection
+      match /scans/{scanId} {
+        allow get: if isVerifiedUser() && isValidId(eventId) && isValidId(scanId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(eventId) &&
+          isValidId(scanId) &&
+          isValidScanLog(incoming(), eventId, scanId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isEventOwner(eventId);
+
+        allow update: if isAdmin() &&
+          isValidId(eventId) &&
+          isValidId(scanId) &&
+          isValidScanLog(incoming(), eventId, scanId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().eventId == existing().eventId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['result', 'reason']);
+
+        allow delete: if isVerifiedUser() && isValidId(eventId) && isValidId(scanId) && (
+          (existing().ownerId == request.auth.uid && isEventOwner(eventId)) || isAdmin()
+        );
+      }
+    }
+  }
+}
