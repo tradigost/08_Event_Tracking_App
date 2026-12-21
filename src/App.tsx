@@ -29,12 +29,6 @@ import {
   type TicketRecord,
 } from './types/event';
 import {
-  googleSignIn,
-  initAuth,
-  logoutOwner,
-  refreshDriveAccessToken,
-} from './services/firebase';
-import {
   batchCreateImportedTickets,
   batchCreateStarterTickets,
   createEventDoc,
@@ -42,49 +36,21 @@ import {
   createTicketDoc,
   deleteScannerDoc,
   deleteTicketDoc,
-  recordScanLogDoc,
-  subscribeEventScanners,
-  subscribeEventScans,
-  subscribeEventTickets,
-  subscribeOwnerEvents,
   updateEventDriveSettings,
   updateEventRegistrationSettings,
   updateEventSheetsSettings,
   updateScannerPermissionsDoc,
-  updateTicketCheckInDoc,
   updateTicketStatusDoc,
-  upsertGuestTicketDoc,
 } from './services/firestoreService';
 import {
   DriveAuthExpiredError,
   deleteDriveBackupFile,
-  listDriveBackupFiles,
-  uploadEventBackupToDrive,
 } from './services/driveBackupService';
+import { createEventSpreadsheet } from './services/sheetsSyncService';
 import {
-  createEventSpreadsheet,
-  syncEventToSpreadsheet,
-} from './services/sheetsSyncService';
-import {
-  acknowledgeRemoteUpdates,
-  fetchPendingRemoteUpdates,
   hashScannerPasscodeOnServer,
   loginWithScannerCode,
-  syncEventStationToServer,
 } from './services/stationApi';
-import { cameraManager } from './services/cameraManager';
-import {
-  applyUpdatedTicket,
-  buildDashboardAnalytics,
-  evaluateTicketScan,
-  mergeScanLogs,
-} from './utils/checkInEngine';
-import {
-  enqueueOfflineScan,
-  loadOfflineQueue,
-  removeSyncedFromQueue,
-  saveOfflineTicketManifest,
-} from './utils/offlineQueue';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { SignedOutPortal } from './components/SignedOutPortal';
@@ -97,6 +63,10 @@ import { ScannerTerminalWorkspace } from './components/ScannerTerminalWorkspace'
 import { CreateEventModal } from './components/CreateEventModal';
 import { GuestRegistrationView } from './components/GuestRegistrationView';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { useOwnerAuth } from './hooks/useOwnerAuth';
+import { useEventWorkspace } from './hooks/useEventWorkspace';
+import { useNetworkStatus, useOfflineSync } from './hooks/useOfflineSync';
+import { useWorkspaceBackup } from './hooks/useWorkspaceBackup';
 
 type OwnerTab = 'dashboard' | 'scanner' | 'tickets' | 'scanners' | 'reports';
 
@@ -136,13 +106,6 @@ function KapıQRApp() {
     }
   };
 
-  // Owner Google Auth State
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [ownerUser, setOwnerUser] = useState<User | null>(null);
-  const [driveToken, setDriveToken] = useState<string | null>(null);
-  const [isOwnerLoggingIn, setIsOwnerLoggingIn] = useState(false);
-  const [ownerAuthError, setOwnerAuthError] = useState<string | null>(null);
-
   // Code-Only Scanner Session (no email required)
   const [scannerSession, setScannerSession] = useState<{
     session: ScannerSession;
@@ -150,44 +113,15 @@ function KapıQRApp() {
     scans: ScanLogRecord[];
   } | null>(null);
 
-  // Owner Workspace State
+  // Owner Workspace UI State
   const [activeTab, setActiveTab] = useState<OwnerTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [createEventOpen, setCreateEventOpen] = useState(false);
-
-  const [events, setEvents] = useState<EventRecord[]>([]);
-  const [eventsLoaded, setEventsLoaded] = useState(false);
-  const [selectedEventId, setSelectedEventId] = useState<string>('');
-
-  const [tickets, setTickets] = useState<TicketRecord[]>([]);
-  const [scanners, setScanners] = useState<ScannerCredential[]>([]);
-  const [scans, setScans] = useState<ScanLogRecord[]>([]);
-  const [localOverlayScans, setLocalOverlayScans] = useState<ScanLogRecord[]>([]);
-
-  // Network & Offline Sync State
-  const [networkOnline, setNetworkOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-  const [simulatedOffline, setSimulatedOffline] = useState(false);
-  const [pendingOfflineQueue, setPendingOfflineQueue] = useState<OfflineQueuedScan[]>([]);
-  const [syncingOffline, setSyncingOffline] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-
-  // Google Drive State
-  const [driveFiles, setDriveFiles] = useState<DriveBackupFile[]>([]);
-  const [driveLoading, setDriveLoading] = useState(false);
-  const [driveBackingUp, setDriveBackingUp] = useState(false);
-  const [driveError, setDriveError] = useState<string | null>(null);
-
-  // Google Sheets Live Sync State
-  const [sheetsSyncing, setSheetsSyncing] = useState(false);
-  const [sheetsError, setSheetsError] = useState<string | null>(null);
 
   // Confirmation modal for destructive / Workspace write actions
   const [confirmModal, setConfirmModal] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-
-  const isOffline = !networkOnline || simulatedOffline;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -196,542 +130,85 @@ function KapıQRApp() {
     }, 3500);
   }, []);
 
-  // Auth readiness listener
-  useEffect(() => {
-    const unsub = initAuth(
-      (user, token) => {
-        setOwnerUser(user);
-        setDriveToken(token);
-        setIsCheckingAuth(false);
-      },
-      () => {
-        setOwnerUser(null);
-        setDriveToken(null);
-        setEvents([]);
-        setEventsLoaded(false);
-        setSelectedEventId('');
-        setIsCheckingAuth(false);
-      }
-    );
-    return unsub;
-  }, []);
+  const { networkOnline, simulatedOffline, setSimulatedOffline, isOffline } = useNetworkStatus();
 
-  // Network online/offline listener
-  useEffect(() => {
-    const onOnline = () => setNetworkOnline(true);
-    const onOffline = () => setNetworkOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
+  const resetWorkspaceRef = useRef<() => void>(() => {});
+  const {
+    isCheckingAuth,
+    ownerUser,
+    driveToken,
+    setDriveToken,
+    isOwnerLoggingIn,
+    ownerAuthError,
+    handleOwnerSignIn,
+    handleOwnerLogout,
+  } = useOwnerAuth(() => resetWorkspaceRef.current());
 
-  // Subscribe to owner's events in Firestore
-  const ownerUid = ownerUser?.uid;
-  useEffect(() => {
-    if (!ownerUid) return;
-    const unsub = subscribeOwnerEvents(
-      ownerUid,
-      (list) => {
-        setEvents(list);
-        setEventsLoaded(true);
-        setSelectedEventId((prev) =>
-          prev && list.some((e) => e.id === prev) ? prev : list[0]?.id ?? ''
-        );
-      },
-      (err) => showToast(`Etkinlikler yüklenemedi: ${err.message.slice(0, 80)}`)
-    );
-    return unsub;
-  }, [ownerUid, showToast]);
+  const {
+    events,
+    eventsLoaded,
+    selectedEventId,
+    setSelectedEventId,
+    activeEvent,
+    tickets,
+    setTickets,
+    scanners,
+    setLocalOverlayScans,
+    combinedScans,
+    analytics,
+    resetWorkspace,
+  } = useEventWorkspace({ ownerUser, isOffline, showToast });
+  resetWorkspaceRef.current = resetWorkspace;
 
-  const activeEvent = useMemo(
-    () => events.find((e) => e.id === selectedEventId) ?? null,
-    [events, selectedEventId]
-  );
+  const {
+    pendingOfflineQueue,
+    syncingOffline,
+    ownerScannerProfile,
+    flushOwnerOfflineQueue,
+    handleOwnerQrDetect,
+  } = useOfflineSync({
+    ownerUser,
+    activeEvent,
+    selectedEventId,
+    isOffline,
+    tickets,
+    setTickets,
+    setLocalOverlayScans,
+    showToast,
+  });
 
-  // Subscribe to active event's tickets, scanners, and scans
-  useEffect(() => {
-    if (!ownerUid || !selectedEventId) {
-      setTickets([]);
-      setScanners([]);
-      setScans([]);
-      setPendingOfflineQueue([]);
-      return;
-    }
-
-    setPendingOfflineQueue(loadOfflineQueue(selectedEventId));
-
-    const unsubTickets = subscribeEventTickets(ownerUid, selectedEventId, (list) => {
-      setTickets(list);
-      saveOfflineTicketManifest(selectedEventId, list);
-    });
-    const unsubScanners = subscribeEventScanners(ownerUid, selectedEventId, setScanners);
-    const unsubScans = subscribeEventScans(ownerUid, selectedEventId, setScans);
-
-    return () => {
-      unsubTickets();
-      unsubScanners();
-      unsubScans();
-    };
-  }, [ownerUid, selectedEventId]);
-
-  const combinedScans = useMemo(
-    () => mergeScanLogs(scans, localOverlayScans),
-    [scans, localOverlayScans]
-  );
-
-  const analytics = useMemo(
-    () => buildDashboardAnalytics(tickets, combinedScans),
-    [tickets, combinedScans]
-  );
-
-  // Helper to ingest remote scanner check-ins & self-registered guest tickets into Firestore
-  const ingestRemoteUpdates = useCallback(
-    async (
-      eventId: string,
-      uid: string,
-      pendingRemoteScans: ScanLogRecord[],
-      pendingGuestTickets: TicketRecord[],
-      notify: boolean
-    ) => {
-      const ackScanIds: string[] = [];
-      const ackGuestIds: string[] = [];
-
-      for (const gt of pendingGuestTickets) {
-        await upsertGuestTicketDoc({
-          id: gt.id,
-          eventId,
-          ownerId: uid,
-          code: gt.code,
-          holderName: gt.holderName,
-          category: gt.category,
-          gate: gt.gate,
-        });
-        ackGuestIds.push(gt.id);
-      }
-
-      for (const rs of pendingRemoteScans) {
-        await recordScanLogDoc({ ...rs, ownerId: uid });
-        if (rs.result === 'approved' || rs.result === 'reentry') {
-          const matched = tickets.find(
-            (t) => t.code.toUpperCase() === rs.ticketCode.toUpperCase()
-          );
-          if (matched) {
-            await updateTicketCheckInDoc(eventId, matched.id, {
-              status: 'checked_in',
-              checkInCount: matched.checkInCount + 1,
-              lastCheckedInAt: rs.scannedAtIso,
-              lastScannerName: rs.scannerName,
-            });
-          }
-        }
-        ackScanIds.push(rs.id);
-      }
-
-      if (ackScanIds.length > 0 || ackGuestIds.length > 0) {
-        await acknowledgeRemoteUpdates(eventId, ackScanIds, ackGuestIds);
-        if (notify) {
-          if (ackGuestIds.length > 0 && ackScanIds.length > 0) {
-            showToast(
-              `${ackGuestIds.length} yeni misafir kaydı ve ${ackScanIds.length} görevli okuması eklendi.`
-            );
-          } else if (ackGuestIds.length > 0) {
-            showToast(`${ackGuestIds.length} yeni misafir kendi QR biletini oluşturdu.`);
-          } else {
-            showToast(`${ackScanIds.length} görevli QR okuması canlı panele aktarıldı.`);
-          }
-        }
-      }
-    },
-    [tickets, showToast]
-  );
-
-  // Sync event manifest, registration settings & scanner credentials to station API
-  useEffect(() => {
-    if (!ownerUser || !activeEvent || isOffline) return;
-
-    const timer = window.setTimeout(async () => {
-      try {
-        const { pendingRemoteScans, pendingGuestTickets } = await syncEventStationToServer({
-          event: activeEvent,
-          tickets,
-          scanners,
-          scans: combinedScans,
-        });
-        await ingestRemoteUpdates(
-          activeEvent.id,
-          ownerUser.uid,
-          pendingRemoteScans,
-          pendingGuestTickets,
-          false
-        );
-      } catch {
-        // Silent retry on next state update
-      }
-    }, 1200);
-
-    return () => window.clearTimeout(timer);
-  }, [ownerUser, activeEvent, tickets, scanners, combinedScans, isOffline, ingestRemoteUpdates]);
-
-  // Poll station API for new remote scanner check-ins & self-registered guests
-  useEffect(() => {
-    if (!ownerUser || !activeEvent || isOffline) return;
-
-    const interval = window.setInterval(async () => {
-      try {
-        const { pendingRemoteScans, pendingGuestTickets } = await fetchPendingRemoteUpdates(
-          activeEvent.id
-        );
-        if (pendingRemoteScans.length === 0 && pendingGuestTickets.length === 0) return;
-        await ingestRemoteUpdates(
-          activeEvent.id,
-          ownerUser.uid,
-          pendingRemoteScans,
-          pendingGuestTickets,
-          true
-        );
-      } catch {
-        // Ignore transient network hiccups
-      }
-    }, 8000);
-
-    return () => window.clearInterval(interval);
-  }, [ownerUser, activeEvent, isOffline, ingestRemoteUpdates]);
-
-  // Flush owner's offline scan queue to Firestore when internet returns
-  const flushOwnerOfflineQueue = useCallback(async () => {
-    if (!ownerUser || !activeEvent || isOffline) return;
-    const queued = loadOfflineQueue(activeEvent.id);
-    if (queued.length === 0) return;
-
-    setSyncingOffline(true);
-    try {
-      const syncedIds: string[] = [];
-      for (const item of queued) {
-        await recordScanLogDoc(item.scan);
-        if (item.ticketId && (item.scan.result === 'approved' || item.scan.result === 'reentry')) {
-          await updateTicketCheckInDoc(activeEvent.id, item.ticketId, {
-            status: 'checked_in',
-            checkInCount: item.newCheckInCount,
-            lastCheckedInAt: item.scan.scannedAtIso,
-            lastScannerName: item.scan.scannerName,
-          });
-        }
-        syncedIds.push(item.scan.id);
-      }
-      const remaining = removeSyncedFromQueue(activeEvent.id, syncedIds);
-      setPendingOfflineQueue(remaining);
-      setLocalOverlayScans([]);
-      showToast(`${syncedIds.length} çevrimdışı QR okuması buluta senkronize edildi.`);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Çevrimdışı senkronizasyon başarısız.'
-      );
-    } finally {
-      setSyncingOffline(false);
-    }
-  }, [ownerUser, activeEvent, isOffline, showToast]);
-
-  useEffect(() => {
-    if (!isOffline && pendingOfflineQueue.length > 0) {
-      void flushOwnerOfflineQueue();
-    }
-  }, [isOffline, pendingOfflineQueue.length, flushOwnerOfflineQueue]);
-
-  // Load Google Drive backup files for active event
-  const loadDriveFiles = useCallback(async () => {
-    if (!driveToken || !activeEvent) {
-      setDriveFiles([]);
-      return;
-    }
-    setDriveLoading(true);
-    setDriveError(null);
-    try {
-      const files = await listDriveBackupFiles(activeEvent.id);
-      setDriveFiles(files);
-    } catch (err) {
-      if (err instanceof DriveAuthExpiredError) {
-        setDriveToken(null);
-        setDriveError(err.message);
-      } else {
-        setDriveError(
-          err instanceof Error ? err.message : 'Google Drive dosyaları okunamadı.'
-        );
-      }
-    } finally {
-      setDriveLoading(false);
-    }
-  }, [driveToken, activeEvent]);
-
-  useEffect(() => {
-    if (activeTab === 'reports' && driveToken && activeEvent) {
-      void loadDriveFiles();
-    }
-  }, [activeTab, driveToken, activeEvent, loadDriveFiles]);
-
-  // Execute Drive backup upload
-  const performDriveBackup = useCallback(
-    async (silent = false) => {
-      if (!activeEvent || !driveToken) return;
-      setDriveBackingUp(true);
-      setDriveError(null);
-      try {
-        const existingBackup = driveFiles[0];
-        const { file, folderId } = await uploadEventBackupToDrive({
-          event: activeEvent,
-          tickets,
-          scanners,
-          scans: combinedScans,
-          existingFileId: existingBackup?.id,
-        });
-        await updateEventDriveSettings(activeEvent.id, {
-          driveBackupEnabled: activeEvent.driveBackupEnabled,
-          driveFolderId: folderId,
-          lastDriveBackupAt: new Date().toISOString(),
-        });
-        setDriveFiles((prev) => [file, ...prev.filter((f) => f.id !== file.id)]);
-        if (!silent) {
-          showToast(`Google Drive yedeği güncellendi: ${file.name}`);
-        }
-      } catch (err) {
-        if (err instanceof DriveAuthExpiredError) {
-          setDriveToken(null);
-          setDriveError(err.message);
-        } else {
-          setDriveError(
-            err instanceof Error ? err.message : 'Google Drive yedeklemesi başarısız oldu.'
-          );
-        }
-      } finally {
-        setDriveBackingUp(false);
-      }
-    },
-    [activeEvent, driveToken, driveFiles, tickets, scanners, combinedScans, showToast]
-  );
-
-  // Execute Google Sheets live sync
-  const performSheetsSync = useCallback(
-    async (silent = false, overrideSpreadsheet?: { id: string; url: string; enabled: boolean }) => {
-      if (!activeEvent || !driveToken) return;
-      const targetId = overrideSpreadsheet?.id ?? activeEvent.spreadsheetId ?? '';
-      const targetUrl = overrideSpreadsheet?.url ?? activeEvent.spreadsheetUrl ?? '';
-      const targetEnabled =
-        overrideSpreadsheet?.enabled ?? Boolean(activeEvent.sheetsSyncEnabled);
-      if (!targetId) return;
-
-      setSheetsSyncing(true);
-      setSheetsError(null);
-      try {
-        const { syncedAtIso } = await syncEventToSpreadsheet({
-          spreadsheetId: targetId,
-          event: activeEvent,
-          analytics,
-          tickets,
-          scans: combinedScans,
-        });
-        await updateEventSheetsSettings(activeEvent.id, {
-          sheetsSyncEnabled: targetEnabled,
-          spreadsheetId: targetId,
-          spreadsheetUrl: targetUrl,
-          lastSheetsSyncAt: syncedAtIso,
-        });
-        if (!silent) {
-          showToast('Google Sheets canlı tablosu güncellendi.');
-        }
-      } catch (err) {
-        if (err instanceof DriveAuthExpiredError) {
-          setDriveToken(null);
-          setSheetsError(err.message);
-        } else {
-          setSheetsError(
-            err instanceof Error ? err.message : 'Google Sheets senkronizasyonu başarısız oldu.'
-          );
-        }
-      } finally {
-        setSheetsSyncing(false);
-      }
-    },
-    [activeEvent, driveToken, analytics, tickets, combinedScans, showToast]
-  );
-
-  // Automatic Drive Backup (debounced when owner enabled auto-backup)
-  const lastBackedScanCountRef = useRef<number>(0);
-  useEffect(() => {
-    if (
-      !activeEvent ||
-      !activeEvent.driveBackupEnabled ||
-      !driveToken ||
-      isOffline ||
-      combinedScans.length === 0 ||
-      combinedScans.length === lastBackedScanCountRef.current
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      lastBackedScanCountRef.current = combinedScans.length;
-      void performDriveBackup(true);
-    }, 15000);
-
-    return () => window.clearTimeout(timer);
-  }, [activeEvent, driveToken, isOffline, combinedScans.length, performDriveBackup]);
-
-  // Automatic Google Sheets Live Sync (debounced when owner enabled live sync)
-  const lastSheetFingerprintRef = useRef<string>('');
-  useEffect(() => {
-    const fingerprint = `${activeEvent?.id ?? ''}:${tickets.length}:${combinedScans.length}`;
-    if (
-      !activeEvent ||
-      !activeEvent.sheetsSyncEnabled ||
-      !activeEvent.spreadsheetId ||
-      !driveToken ||
-      isOffline ||
-      (tickets.length === 0 && combinedScans.length === 0) ||
-      fingerprint === lastSheetFingerprintRef.current
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      lastSheetFingerprintRef.current = fingerprint;
-      void performSheetsSync(true);
-    }, 12000);
-
-    return () => window.clearTimeout(timer);
-  }, [activeEvent, driveToken, isOffline, tickets.length, combinedScans.length, performSheetsSync]);
-
-  // Auth Handlers
-  const handleOwnerSignIn = async () => {
-    setIsOwnerLoggingIn(true);
-    setOwnerAuthError(null);
-    try {
-      const { user, accessToken } = await googleSignIn();
-      setOwnerUser(user);
-      setDriveToken(accessToken);
-    } catch (err) {
-      setOwnerAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Google girişi iptal edildi veya tarayıcı açılır pencereyi engelledi.'
-      );
-    } finally {
-      setIsOwnerLoggingIn(false);
-    }
-  };
+  const {
+    driveFiles,
+    setDriveFiles,
+    driveLoading,
+    driveBackingUp,
+    driveError,
+    setDriveError,
+    sheetsSyncing,
+    setSheetsSyncing,
+    sheetsError,
+    setSheetsError,
+    loadDriveFiles,
+    performDriveBackup,
+    performSheetsSync,
+    handleReconnectDrive,
+  } = useWorkspaceBackup({
+    activeEvent,
+    activeTab,
+    driveToken,
+    setDriveToken,
+    isOffline,
+    tickets,
+    scanners,
+    combinedScans,
+    analytics,
+    showToast,
+  });
 
   const handleScannerSignIn = async (accessCode: string, passcode: string) => {
     const result = await loginWithScannerCode({ accessCode, passcode });
     setScannerSession(result);
   };
-
-  const handleReconnectDrive = async () => {
-    try {
-      const token = await refreshDriveAccessToken();
-      setDriveToken(token);
-      setDriveError(null);
-      setSheetsError(null);
-      showToast('Google Drive ve Sheets bağlantısı yenilendi.');
-    } catch {
-      setDriveError('Google Workspace bağlantısı yenilenemedi.');
-    }
-  };
-
-  const handleOwnerLogout = async () => {
-    cameraManager.release();
-    await logoutOwner();
-    setDriveToken(null);
-    setOwnerUser(null);
-  };
-
-  // Owner Scanner Profile
-  const ownerScannerProfile: ScannerPermissions = useMemo(
-    () => ({
-      id: ownerUser ? `owner_${ownerUser.uid.slice(0, 12)}` : 'owner',
-      label: ownerUser?.displayName || 'Etkinlik Sahibi',
-      gateName: 'Yönetici İstasyonu',
-      accessCode: 'SAHIP',
-      canScan: true,
-      canManualCheckIn: true,
-      canAllowReEntry: true,
-      canViewLiveStats: true,
-      allowedCategories: [...TICKET_CATEGORIES],
-      active: true,
-    }),
-    [ownerUser]
-  );
-
-  // Owner QR scan detection handler (works identically online & offline!)
-  const handleOwnerQrDetect = useCallback(
-    (rawPayload: string, source: ScanSource) => {
-      if (!activeEvent || !ownerUser) {
-        return {
-          result: 'invalid' as const,
-          reason: 'Aktif etkinlik seçili değil.',
-          holderName: '',
-          ticketCode: rawPayload,
-          category: '—',
-        };
-      }
-
-      const outcome = evaluateTicketScan({
-        rawPayload,
-        tickets,
-        scanner: ownerScannerProfile,
-        eventId: activeEvent.id,
-        ownerId: ownerUser.uid,
-        source,
-        isOffline,
-      });
-
-      const nextTickets = applyUpdatedTicket(tickets, outcome.updatedTicket);
-      setTickets(nextTickets);
-      saveOfflineTicketManifest(activeEvent.id, nextTickets);
-      setLocalOverlayScans((prev) => mergeScanLogs(prev, [outcome.scanLog]));
-
-      if (isOffline) {
-        const queued = enqueueOfflineScan(activeEvent.id, {
-          scan: outcome.scanLog,
-          ticketId: outcome.updatedTicket?.id ?? null,
-          newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
-          queuedAtIso: new Date().toISOString(),
-        });
-        setPendingOfflineQueue(queued);
-      } else {
-        void (async () => {
-          try {
-            await recordScanLogDoc(outcome.scanLog);
-            if (outcome.updatedTicket) {
-              await updateTicketCheckInDoc(activeEvent.id, outcome.updatedTicket.id, {
-                status: outcome.updatedTicket.status,
-                checkInCount: outcome.updatedTicket.checkInCount,
-                lastCheckedInAt: outcome.updatedTicket.lastCheckedInAt,
-                lastScannerName: outcome.updatedTicket.lastScannerName,
-              });
-            }
-          } catch {
-            const queued = enqueueOfflineScan(activeEvent.id, {
-              scan: { ...outcome.scanLog, offlineSynced: true },
-              ticketId: outcome.updatedTicket?.id ?? null,
-              newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
-              queuedAtIso: new Date().toISOString(),
-            });
-            setPendingOfflineQueue(queued);
-          }
-        })();
-      }
-
-      return {
-        result: outcome.result,
-        reason: outcome.reason,
-        holderName: outcome.scanLog.holderName,
-        ticketCode: outcome.scanLog.ticketCode,
-        category: outcome.scanLog.category,
-      };
-    },
-    [activeEvent, ownerUser, tickets, ownerScannerProfile, isOffline]
-  );
 
   // Confirm Dialog runner
   const runConfirmedAction = async () => {
