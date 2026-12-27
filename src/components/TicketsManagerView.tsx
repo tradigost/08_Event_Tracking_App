@@ -6,7 +6,9 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Infinity as InfinityIcon,
   Link2,
+  Lock,
   Plus,
   QrCode,
   Search,
@@ -17,16 +19,32 @@ import {
 import {
   TICKET_CATEGORIES,
   type EventRecord,
+  type EventTicketingConfig,
+  type MasterQrSourceType,
+  type MasterQrState,
   type TicketCategory,
   type TicketRecord,
 } from '../types/event';
 import { formatShortTimeTr, validateTicketInput } from '../utils/checkInEngine';
+import { getEventTicketingConfig } from '../utils/ticketingMethods';
 import { BulkTicketImportModal } from './BulkTicketImportModal';
+import { MasterQrPanel, type MasterQrConfirmRequest } from './MasterQrPanel';
+import { MsFormsQrPanel } from './MsFormsQrPanel';
+import { TicketingMethodsPanel } from './TicketingMethodsPanel';
 import { DEFAULT_TICKET_UI_PAGE_SIZE, paginateItems } from '../utils/ticketPagination';
 
 interface TicketsManagerViewProps {
   event: EventRecord;
   tickets: TicketRecord[];
+  masterQr: MasterQrState | null;
+  onSaveMasterQr: (params: {
+    code: string;
+    sourceType: MasterQrSourceType;
+    imageName: string;
+  }) => Promise<void>;
+  onClearMasterQr: () => Promise<void>;
+  onUpdateTicketingSettings: (settings: Partial<EventTicketingConfig>) => Promise<void>;
+  onRequestConfirm: (request: MasterQrConfirmRequest) => void;
   onCreateTicket: (data: {
     holderName: string;
     code: string;
@@ -74,6 +92,11 @@ function makeRandomTicketCode(category: TicketCategory): string {
 export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
   event,
   tickets,
+  masterQr,
+  onSaveMasterQr,
+  onClearMasterQr,
+  onUpdateTicketingSettings,
+  onRequestConfirm,
   onCreateTicket,
   onBulkImportTickets,
   onUpdateRegistrationSettings,
@@ -104,6 +127,7 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
   const [qrModalTicket, setQrModalTicket] = useState<TicketRecord | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
+  const ticketingConfig = useMemo(() => getEventTicketingConfig(event), [event]);
   const selfRegEnabled = Boolean(event.selfRegistrationEnabled);
   const allowedRegCategories: TicketCategory[] =
     event.allowedRegistrationCategories && event.allowedRegistrationCategories.length > 0
@@ -247,6 +271,56 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <TicketingMethodsPanel
+        eventId={event.id}
+        config={ticketingConfig}
+        onUpdateTicketingSettings={onUpdateTicketingSettings}
+      />
+
+      {ticketingConfig.msFormsQrEnabled && (
+        <MsFormsQrPanel
+          eventId={event.id}
+          eventTitle={event.title}
+          config={ticketingConfig}
+          onSaveSettings={onUpdateTicketingSettings}
+        />
+      )}
+
+      {ticketingConfig.masterQrEnabled ? (
+        <MasterQrPanel
+          key={event.id}
+          eventId={event.id}
+          masterQr={masterQr}
+          onSaveMasterQr={onSaveMasterQr}
+          onClearMasterQr={onClearMasterQr}
+          onRequestConfirm={onRequestConfirm}
+        />
+      ) : (
+        <section className="bg-white border border-slate-200 rounded-2xl p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                <InfinityIcon className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-950">
+                    Etkinlik Master QR (Sınırsız Geçiş)
+                  </h2>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                    <Lock className="w-3.5 h-3.5" />
+                    Devre dışı
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Master QR yöntemi bu etkinlik için kapalıdır. Kapılarda sınırsız geçiş için yukarıdaki Biletlendirme Yöntemleri bölümünden yeniden açabilirsiniz.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Public Guest Self-Registration Share Card */}
       <section className="bg-white border border-slate-200 rounded-2xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -359,8 +433,13 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setBulkImportOpen(true)}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+              disabled={!ticketingConfig.bulkImportEnabled}
+              onClick={() => {
+                if (ticketingConfig.bulkImportEnabled) {
+                  setBulkImportOpen(true);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               Excel / CSV İçe Aktar
@@ -378,6 +457,12 @@ export const TicketsManagerView: React.FC<TicketsManagerViewProps> = ({
             )}
           </div>
         </div>
+
+        {!ticketingConfig.bulkImportEnabled && (
+          <p className="mb-4 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+            Harici QR Listesi (Excel / CSV Toplu Yükleme) yöntemi bu etkinlik için kapalıdır. Toplu yükleme yapmak için yukarıdaki Biletlendirme Yöntemleri bölümünden açın.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-4" noValidate>
           <div className="md:col-span-3">

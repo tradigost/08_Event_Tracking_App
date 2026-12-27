@@ -69,6 +69,7 @@ const ReportsAndDriveView = lazy(() => import('./components/ReportsAndDriveView'
 const ScannerTerminalWorkspace = lazy(() => import('./components/ScannerTerminalWorkspace').then((m) => ({ default: m.ScannerTerminalWorkspace })));
 const CreateEventModal = lazy(() => import('./components/CreateEventModal').then((m) => ({ default: m.CreateEventModal })));
 const GuestRegistrationView = lazy(() => import('./components/GuestRegistrationView').then((m) => ({ default: m.GuestRegistrationView })));
+const MsFormsQrView = lazy(() => import('./components/MsFormsQrView').then((m) => ({ default: m.MsFormsQrView })));
 
 type OwnerTab = 'dashboard' | 'scanner' | 'tickets' | 'scanners' | 'reports';
 
@@ -87,17 +88,39 @@ function getRegisterEventIdFromUrl(): string | null {
   return raw.length > 0 ? raw : null;
 }
 
+function getMsFormsRouteFromUrl(): {
+  eventId: string | null;
+  step: 'form' | 'generate';
+} {
+  if (typeof window === 'undefined') {
+    return { eventId: null, step: 'generate' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawEventId = params.get('forms-qr')?.trim() ?? '';
+  const rawStep = params.get('step')?.trim().toLowerCase() ?? '';
+  return {
+    eventId: rawEventId.length > 0 ? rawEventId : null,
+    step: rawStep === 'form' ? 'form' : 'generate',
+  };
+}
+
 function KapıQRApp() {
   // Public Guest Self-Registration Route (?register=<eventId>)
   const [registerEventId, setRegisterEventId] = useState<string | null>(() =>
     getRegisterEventIdFromUrl()
   );
 
-  // Ensure registerEventId is not null before passing to GuestRegistrationView
-  const effectiveRegisterEventId = registerEventId || '';
+  // Public MS Forms 1-Click QR Route (?forms-qr=<eventId>[&step=form])
+  const [msFormsRoute, setMsFormsRoute] = useState<{
+    eventId: string | null;
+    step: 'form' | 'generate';
+  }>(() => getMsFormsRouteFromUrl());
 
   useEffect(() => {
-    const onPopState = () => setRegisterEventId(getRegisterEventIdFromUrl());
+    const onPopState = () => {
+      setRegisterEventId(getRegisterEventIdFromUrl());
+      setMsFormsRoute(getMsFormsRouteFromUrl());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -107,6 +130,16 @@ function KapıQRApp() {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('register');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
+  };
+
+  const exitMsFormsQr = () => {
+    setMsFormsRoute({ eventId: null, step: 'generate' });
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('forms-qr');
+      url.searchParams.delete('step');
       window.history.replaceState({}, '', url.pathname + url.search);
     }
   };
@@ -155,6 +188,11 @@ function KapıQRApp() {
     selectedEventId,
     setSelectedEventId,
     activeEvent,
+    activeMasterQr,
+    setOptimisticMasterQr,
+    saveMasterQr,
+    clearMasterQr,
+    saveTicketingSettings,
     tickets,
     setTickets,
     scanners,
@@ -181,6 +219,8 @@ function KapıQRApp() {
     tickets,
     setTickets,
     setLocalOverlayScans,
+    activeMasterQr,
+    onMasterQrScanApplied: setOptimisticMasterQr,
     showToast,
   });
 
@@ -228,6 +268,19 @@ function KapıQRApp() {
       setConfirmModal(null);
     }
   };
+
+  // Public MS Forms 1-Click QR Route (?forms-qr=<eventId>) — no login required!
+  if (msFormsRoute.eventId) {
+    return (
+      <Suspense fallback={<div className="py-16 text-center text-sm font-medium text-slate-500">Yükleniyor...</div>}>
+        <MsFormsQrView
+          eventId={msFormsRoute.eventId}
+          initialStep={msFormsRoute.step}
+          onExitToHome={exitMsFormsQr}
+        />
+      </Suspense>
+    );
+  }
 
   // Public Guest Self-Registration Route (?register=<eventId>) — no login required!
   if (registerEventId) {
@@ -548,6 +601,7 @@ function KapıQRApp() {
                   <OwnerDashboardView
                     event={activeEvent}
                     analytics={analytics}
+                    masterQr={activeMasterQr}
                     scans={combinedScans}
                     scanners={scanners}
                     pendingOfflineCount={pendingOfflineQueue.length}
@@ -563,6 +617,11 @@ function KapıQRApp() {
                   <TicketsManagerView
                     event={activeEvent}
                     tickets={tickets}
+                    masterQr={activeMasterQr}
+                    onSaveMasterQr={saveMasterQr}
+                    onClearMasterQr={clearMasterQr}
+                    onUpdateTicketingSettings={saveTicketingSettings}
+                    onRequestConfirm={(req) => setConfirmModal(req)}
                     onCreateTicket={async (data) => {
                       await createTicketDoc({
                         eventId: activeEvent.id,

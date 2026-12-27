@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LogOut,
   RefreshCw,
@@ -6,6 +6,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {
+  type MasterQrState,
   type OfflineQueuedScan,
   type ScanLogRecord,
   type ScanSource,
@@ -20,9 +21,11 @@ import {
 } from '../utils/checkInEngine';
 import {
   enqueueOfflineScan,
+  loadOfflineMasterQrState,
   loadOfflineQueue,
   loadOfflineTicketManifest,
   removeSyncedFromQueue,
+  saveOfflineMasterQrState,
   saveOfflineTicketManifest,
 } from '../utils/offlineQueue';
 import {
@@ -54,6 +57,16 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
     }
     return loadOfflineTicketManifest(session.eventId);
   });
+  const [masterQr, setMasterQr] = useState<MasterQrState | null>(() => {
+    const initial =
+      session.masterQr !== undefined
+        ? session.masterQr
+        : loadOfflineMasterQrState(session.eventId);
+    if (session.masterQr !== undefined) {
+      saveOfflineMasterQrState(session.eventId, initial);
+    }
+    return initial;
+  });
   const [scans, setScans] = useState<ScanLogRecord[]>(initialScans);
   const [pendingQueue, setPendingQueue] = useState<OfflineQueuedScan[]>(() =>
     loadOfflineQueue(session.eventId)
@@ -64,6 +77,7 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const flushingRef = useRef(false);
 
   const isOffline = !networkOnline || simulatedOffline;
 
@@ -80,8 +94,9 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
 
   const flushQueueNow = useCallback(async () => {
     const queued = loadOfflineQueue(session.eventId);
-    if (queued.length === 0 || isOffline) return;
+    if (queued.length === 0 || isOffline || flushingRef.current) return;
 
+    flushingRef.current = true;
     setSyncing(true);
     try {
       const res = await syncScannerOfflineScans(session.token, queued);
@@ -91,6 +106,10 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         setTickets(res.tickets);
         saveOfflineTicketManifest(session.eventId, res.tickets);
       }
+      if (remaining.length === 0) {
+        setMasterQr(res.masterQr);
+        saveOfflineMasterQrState(session.eventId, res.masterQr);
+      }
       setScans((prev) => mergeScanLogs(prev, res.scans));
       setSyncMessage(`${res.syncedIds.length} okuma sunucu ile eşitlendi.`);
       setTimeout(() => setSyncMessage(null), 3500);
@@ -99,6 +118,7 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         err instanceof Error ? err.message : 'Senkronizasyon beklemede.'
       );
     } finally {
+      flushingRef.current = false;
       setSyncing(false);
     }
   }, [session.eventId, session.token, isOffline]);
@@ -120,6 +140,8 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         if (loadOfflineQueue(session.eventId).length === 0) {
           setTickets(refreshed.tickets);
           saveOfflineTicketManifest(session.eventId, refreshed.tickets);
+          setMasterQr(refreshed.masterQr);
+          saveOfflineMasterQrState(session.eventId, refreshed.masterQr);
         }
         setScans((prev) => mergeScanLogs(prev, refreshed.scans));
       } catch (err) {
@@ -141,6 +163,7 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         ownerId: session.ownerId,
         source,
         isOffline,
+        masterQr,
       });
 
       const nextTickets = applyUpdatedTicket(tickets, outcome.updatedTicket);
@@ -148,11 +171,23 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
       saveOfflineTicketManifest(session.eventId, nextTickets);
       setScans((prev) => mergeScanLogs(prev, [outcome.scanLog]));
 
+      if (outcome.isMasterQr && outcome.updatedMasterQr) {
+        setMasterQr(outcome.updatedMasterQr);
+        saveOfflineMasterQrState(session.eventId, outcome.updatedMasterQr);
+      }
+
       const queueItem: OfflineQueuedScan = {
         scan: outcome.scanLog,
         ticketId: outcome.updatedTicket?.id ?? null,
         newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
         queuedAtIso: new Date().toISOString(),
+        ...(outcome.isMasterQr && outcome.updatedMasterQr
+          ? {
+              isMasterQr: true,
+              masterQrCode: outcome.updatedMasterQr.code,
+              masterQrUpdatedAt: outcome.updatedMasterQr.updatedAtIso,
+            }
+          : {}),
       };
       const updatedQueue = enqueueOfflineScan(session.eventId, queueItem);
       setPendingQueue(updatedQueue);
@@ -169,12 +204,12 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         category: outcome.scanLog.category,
       };
     },
-    [tickets, scanner, session.eventId, session.ownerId, isOffline, flushQueueNow]
+    [tickets, scanner, session.eventId, session.ownerId, isOffline, masterQr, flushQueueNow]
   );
 
   const analytics = useMemo(
-    () => buildDashboardAnalytics(tickets, scans),
-    [tickets, scans]
+    () => buildDashboardAnalytics(tickets, scans, undefined, masterQr),
+    [tickets, scans, masterQr]
   );
 
   const handleLogout = () => {
@@ -254,7 +289,11 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
         )}
 
         {scanner.canViewLiveStats && (
-          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <section
+            className={`grid grid-cols-2 gap-3 ${
+              masterQr ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+            }`}
+          >
             <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
               <p className="text-xs text-slate-500">Toplam Giriş</p>
               <p className="text-xl font-extrabold font-mono tabular-nums text-slate-950 mt-0.5">
@@ -279,6 +318,14 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
                 {pendingQueue.length}
               </p>
             </div>
+            {masterQr && (
+              <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 col-span-2 sm:col-span-1">
+                <p className="text-xs text-slate-500">Master QR Okutma</p>
+                <p className="text-xl font-extrabold font-mono tabular-nums text-blue-600 mt-0.5">
+                  {analytics.masterQrScanCount}
+                </p>
+              </div>
+            )}
           </section>
         )}
 

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -18,6 +19,7 @@ import {
   type EventCoverKey,
   type EventRecord,
   type EventStatus,
+  type MasterQrSourceType,
   type ScanLogRecord,
   type ScannerCredential,
   type TicketCategory,
@@ -241,6 +243,207 @@ export async function updateEventSheetsSettings(
       spreadsheetId: settings.spreadsheetId.slice(0, 128),
       spreadsheetUrl: settings.spreadsheetUrl.slice(0, 300),
       lastSheetsSyncAt: settings.lastSheetsSyncAt.slice(0, 40),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const maybeCode = (error as { code?: unknown }).code;
+  if (typeof maybeCode === 'string' && maybeCode.toLowerCase().includes('permission-denied')) {
+    return true;
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions')
+  );
+}
+
+/**
+ * Best-effort, non-fatal Firestore write for event ticketing methods & MS Forms settings.
+ * Station Backend + localStorage remain the primary durable layer if firestore.rules
+ * has not yet whitelisted the new fields.
+ */
+export async function updateEventTicketingSettingsDoc(
+  eventId: string,
+  settings: {
+    msFormsQrEnabled?: boolean;
+    masterQrEnabled?: boolean;
+    bulkImportEnabled?: boolean;
+    msFormsUrl?: string;
+    msFormsQrLimit?: number;
+    msFormsQrGeneratedCount?: number;
+  }
+): Promise<boolean> {
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (settings.msFormsQrEnabled !== undefined) {
+    payload.msFormsQrEnabled = settings.msFormsQrEnabled;
+  }
+  if (settings.masterQrEnabled !== undefined) {
+    payload.masterQrEnabled = settings.masterQrEnabled;
+  }
+  if (settings.bulkImportEnabled !== undefined) {
+    payload.bulkImportEnabled = settings.bulkImportEnabled;
+  }
+  if (settings.msFormsUrl !== undefined) {
+    payload.msFormsUrl = settings.msFormsUrl.trim().slice(0, BLUEPRINT_LIMITS.MS_FORMS_URL_MAX);
+  }
+  if (
+    settings.msFormsQrLimit !== undefined &&
+    Number.isFinite(settings.msFormsQrLimit)
+  ) {
+    payload.msFormsQrLimit = Math.min(
+      BLUEPRINT_LIMITS.MS_FORMS_LIMIT_MAX,
+      Math.max(BLUEPRINT_LIMITS.MS_FORMS_LIMIT_MIN, Math.floor(settings.msFormsQrLimit))
+    );
+  }
+  if (
+    settings.msFormsQrGeneratedCount !== undefined &&
+    Number.isFinite(settings.msFormsQrGeneratedCount)
+  ) {
+    payload.msFormsQrGeneratedCount = Math.max(0, Math.floor(settings.msFormsQrGeneratedCount));
+  }
+
+  try {
+    await updateDoc(doc(db, 'events', eventId), payload);
+    return true;
+  } catch (error) {
+    if (isPermissionDeniedFirestoreError(error)) {
+      console.warn(
+        `Firestore ticketing settings write skipped (permission-denied) for events/${eventId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    } else {
+      console.warn(
+        `Firestore ticketing settings write skipped for events/${eventId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+    return false;
+  }
+}
+
+/**
+ * Best-effort, non-fatal Firestore write for the MS Forms QR generated counter.
+ */
+export async function updateEventMsFormsStatsDoc(
+  eventId: string,
+  msFormsQrGeneratedCount: number
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'events', eventId), {
+      msFormsQrGeneratedCount: Math.max(0, Math.floor(msFormsQrGeneratedCount)),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    if (isPermissionDeniedFirestoreError(error)) {
+      console.warn(
+        `Firestore MS Forms stats write skipped (permission-denied) for events/${eventId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    } else {
+      console.warn(
+        `Firestore MS Forms stats write skipped for events/${eventId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+    return false;
+  }
+}
+
+export async function updateEventMasterQrDoc(
+  eventId: string,
+  params: {
+    code: string;
+    sourceType: MasterQrSourceType;
+    imageName: string;
+    preserveCount?: boolean;
+    currentScanCount?: number;
+    currentLastScannedAt?: string;
+    currentLastScannerName?: string;
+  }
+): Promise<string> {
+  const path = `events/${eventId}`;
+  const nowIso = new Date().toISOString().slice(0, 40);
+  const normalizedCode = params.code.trim().slice(0, BLUEPRINT_LIMITS.MASTER_QR_CODE_MAX);
+  const normalizedImageName = params.imageName
+    .trim()
+    .slice(0, BLUEPRINT_LIMITS.MASTER_QR_IMAGE_NAME_MAX);
+
+  const payload: Record<string, unknown> = {
+    masterQrCode: normalizedCode,
+    masterQrSourceType: params.sourceType,
+    masterQrImageName: normalizedImageName,
+    masterQrUpdatedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.preserveCount === true) {
+    if (typeof params.currentScanCount === 'number' && Number.isFinite(params.currentScanCount)) {
+      payload.masterQrScanCount = Math.max(0, Math.floor(params.currentScanCount));
+    }
+    if (typeof params.currentLastScannedAt === 'string') {
+      payload.masterQrLastScannedAt = params.currentLastScannedAt.slice(0, 40);
+    }
+    if (typeof params.currentLastScannerName === 'string') {
+      payload.masterQrLastScannerName = params.currentLastScannerName.slice(
+        0,
+        BLUEPRINT_LIMITS.SCANNER_LABEL_MAX
+      );
+    }
+  } else {
+    payload.masterQrScanCount = 0;
+    payload.masterQrLastScannedAt = '';
+    payload.masterQrLastScannerName = '';
+  }
+
+  try {
+    await updateDoc(doc(db, 'events', eventId), payload);
+    return nowIso;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function clearEventMasterQrDoc(eventId: string): Promise<void> {
+  const path = `events/${eventId}`;
+  const nowIso = new Date().toISOString().slice(0, 40);
+  try {
+    await updateDoc(doc(db, 'events', eventId), {
+      masterQrCode: '',
+      masterQrImageName: '',
+      masterQrScanCount: 0,
+      masterQrUpdatedAt: nowIso,
+      masterQrLastScannedAt: '',
+      masterQrLastScannerName: '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function incrementMasterQrScanCountDoc(
+  eventId: string,
+  params: {
+    scannedAtIso: string;
+    scannerName: string;
+  }
+): Promise<void> {
+  const path = `events/${eventId}`;
+  try {
+    await updateDoc(doc(db, 'events', eventId), {
+      masterQrScanCount: increment(1),
+      masterQrLastScannedAt: params.scannedAtIso.slice(0, 40),
+      masterQrLastScannerName: params.scannerName.slice(0, BLUEPRINT_LIMITS.SCANNER_LABEL_MAX),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

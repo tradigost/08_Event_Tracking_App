@@ -1,4 +1,4 @@
-import express, { type Express, type Request, type Response } from 'express';
+import { type Express, type Request, type Response } from 'express';
 
 import {
   type AuthedScannerRequest,
@@ -6,7 +6,7 @@ import {
   type StoredScanRecord,
   type StoredScannerRecord,
 } from '../types.js';
-import { getStation, getAllStations } from '../store.js';
+import { getAllStations, getStation, saveStation, withStationLock } from '../store.js';
 import {
   checkRateLimit,
   requireScannerAuth,
@@ -72,6 +72,8 @@ export function registerScannerRoutes(app: Express): void {
         exp: Date.now() + 24 * 60 * 60 * 1000,
       });
 
+      const effectiveMasterQr = matchedStation.masterQrEnabled ? matchedStation.masterQr : null;
+
       res.json({
         session: {
           token,
@@ -93,7 +95,9 @@ export function registerScannerRoutes(app: Express): void {
             allowedCategories: matchedScanner.allowedCategories,
             active: matchedScanner.active,
           },
+          masterQr: effectiveMasterQr,
         },
+        masterQr: effectiveMasterQr,
         tickets: matchedStation.tickets,
         scans: matchedScanner.canViewLiveStats
           ? matchedStation.scans.slice(0, 100)
@@ -123,6 +127,8 @@ export function registerScannerRoutes(app: Express): void {
           return;
         }
 
+        const effectiveMasterQr = station.masterQrEnabled ? station.masterQr : null;
+
         res.json({
           scanner: {
             id: scanner.id,
@@ -136,6 +142,7 @@ export function registerScannerRoutes(app: Express): void {
             allowedCategories: scanner.allowedCategories,
             active: scanner.active,
           },
+          masterQr: effectiveMasterQr,
           tickets: station.tickets,
           scans: scanner.canViewLiveStats
             ? station.scans.slice(0, 100)
@@ -155,70 +162,116 @@ export function registerScannerRoutes(app: Express): void {
     async (req: AuthedScannerRequest, res: Response) => {
       try {
         const auth = req.scannerAuth!;
-        const station = await getStation(auth.eventId);
-        if (!station) {
-          res.status(404).json({ error: 'Etkinlik bulunamadı.' });
-          return;
-        }
-        const scanner = station.scanners.find((s) => s.id === auth.scannerId);
-        if (!scanner || !scanner.active || !scanner.canScan) {
-          res.status(403).json({ error: 'Bu görevli kodu aktif okuma yetkisine sahip değil.' });
-          return;
+
+        interface IncomingScanItem {
+          scan?: StoredScanRecord;
+          isMasterQr?: boolean;
+          masterQrCode?: string;
+          masterQrUpdatedAt?: string;
+          newCheckInCount?: number;
         }
 
-        const incomingItems = Array.isArray(req.body?.items) ? req.body.items : [];
-        const syncedIds: string[] = [];
+        const incomingItems: IncomingScanItem[] = Array.isArray(req.body?.items)
+          ? (req.body.items as IncomingScanItem[])
+          : [];
 
-        for (const item of incomingItems) {
-          const scan = item?.scan as StoredScanRecord | undefined;
-          if (!scan || typeof scan.id !== 'string' || typeof scan.ticketCode !== 'string') {
-            continue;
+        const outcome = await withStationLock(auth.eventId, async () => {
+          const station = await getStation(auth.eventId);
+          if (!station) {
+            return { status: 404 as const, error: 'Etkinlik bulunamadı.' };
           }
-          if (scan.source === 'manual' && !scanner.canManualCheckIn) {
-            continue;
+          const scanner = station.scanners.find((s) => s.id === auth.scannerId);
+          if (!scanner || !scanner.active || !scanner.canScan) {
+            return {
+              status: 403 as const,
+              error: 'Bu görevli kodu aktif okuma yetkisine sahip değil.',
+            };
           }
 
-          const alreadyRecorded = station.scans.some((s) => s.id === scan.id);
-          if (!alreadyRecorded) {
-            station.scans.unshift({
-              ...scan,
-              eventId: station.eventId,
-              ownerId: station.ownerId,
-              scannerId: scanner.id,
-              scannerName: scanner.label,
-              gateName: scanner.gateName,
-              syncedToOwner: false,
-            });
+          const syncedIds: string[] = [];
 
-            if (scan.result === 'approved' || scan.result === 'reentry') {
-              const targetTicket = station.tickets.find(
-                (t) => t.code.toUpperCase() === scan.ticketCode.toUpperCase()
-              );
-              if (targetTicket && targetTicket.status !== 'revoked') {
-                targetTicket.status = 'checked_in';
-                targetTicket.checkInCount = Math.max(
-                  targetTicket.checkInCount + 1,
-                  typeof item.newCheckInCount === 'number' ? item.newCheckInCount : 1
-                );
-                targetTicket.lastCheckedInAt = scan.scannedAtIso;
-                targetTicket.lastScannerName = scanner.label;
+          for (const item of incomingItems) {
+            const scan = item?.scan;
+            if (!scan || typeof scan.id !== 'string' || typeof scan.ticketCode !== 'string') {
+              continue;
+            }
+            if (scan.source === 'manual' && !scanner.canManualCheckIn) {
+              continue;
+            }
+
+            const isMasterQrScan = item?.isMasterQr === true || scan.category === 'Master QR';
+            const alreadyRecorded = station.scans.some((s) => s.id === scan.id);
+            if (!alreadyRecorded) {
+              station.scans.unshift({
+                ...scan,
+                eventId: station.eventId,
+                ownerId: station.ownerId,
+                scannerId: scanner.id,
+                scannerName: scanner.label,
+                gateName: scanner.gateName,
+                syncedToOwner: false,
+              });
+
+              if (isMasterQrScan) {
+                const activeMaster = station.masterQrEnabled ? station.masterQr : null;
+                const matchesActiveMaster =
+                  activeMaster !== null &&
+                  scan.result === 'approved' &&
+                  (typeof item?.masterQrCode === 'string'
+                    ? item.masterQrCode === activeMaster.code &&
+                      (typeof item?.masterQrUpdatedAt === 'string'
+                        ? item.masterQrUpdatedAt === activeMaster.updatedAtIso
+                        : true)
+                    : scan.ticketCode === activeMaster.code.slice(0, 64));
+
+                if (matchesActiveMaster && activeMaster) {
+                  activeMaster.scanCount += 1;
+                  activeMaster.lastScannedAtIso = scan.scannedAtIso;
+                  activeMaster.lastScannerName = scanner.label;
+                  scanner.scanCount += 1;
+                }
+              } else {
+                if (scan.result === 'approved' || scan.result === 'reentry') {
+                  const targetTicket = station.tickets.find(
+                    (t) => t.code.toUpperCase() === scan.ticketCode.toUpperCase()
+                  );
+                  if (targetTicket && targetTicket.status !== 'revoked') {
+                    targetTicket.status = 'checked_in';
+                    targetTicket.checkInCount = Math.max(
+                      targetTicket.checkInCount + 1,
+                      typeof item.newCheckInCount === 'number' ? item.newCheckInCount : 1
+                    );
+                    targetTicket.lastCheckedInAt = scan.scannedAtIso;
+                    targetTicket.lastScannerName = scanner.label;
+                  }
+                }
+                scanner.scanCount += 1;
               }
             }
-            scanner.scanCount += 1;
+            syncedIds.push(scan.id);
           }
-          syncedIds.push(scan.id);
-        }
 
-        station.updatedAtIso = new Date().toISOString();
-        // Note: We need to save the station here, but we don't have access to saveStation function
+          station.updatedAtIso = new Date().toISOString();
+          await saveStation(station);
 
-        res.json({
-          syncedIds,
-          tickets: station.tickets,
-          scans: scanner.canViewLiveStats
-            ? station.scans.slice(0, 100)
-            : station.scans.filter((s) => s.scannerId === scanner.id).slice(0, 50),
+          return {
+            status: 200 as const,
+            payload: {
+              syncedIds,
+              masterQr: station.masterQrEnabled ? station.masterQr : null,
+              tickets: station.tickets,
+              scans: scanner.canViewLiveStats
+                ? station.scans.slice(0, 100)
+                : station.scans.filter((s) => s.scannerId === scanner.id).slice(0, 50),
+            },
+          };
         });
+
+        if (outcome.status !== 200) {
+          res.status(outcome.status).json({ error: outcome.error });
+          return;
+        }
+        res.json(outcome.payload);
       } catch (err) {
         console.error('scanner sync-scans error:', err);
         res.status(500).json({ error: 'Okumalar senkronize edilemedi.' });

@@ -3,6 +3,7 @@ import {
   BLUEPRINT_LIMITS,
   CATEGORY_COLORS,
   DashboardAnalytics,
+  MasterQrState,
   ScanLogRecord,
   ScanResultType,
   ScanSource,
@@ -12,6 +13,8 @@ import {
   TicketCategory,
   TicketRecord,
 } from '../types/event';
+import { applyMasterQrScan, matchesMasterQr } from './masterQr';
+import { extractRawQrCandidate, sanitizeTicketCode } from './externalQrImport';
 
 export interface ScanEvaluationInput {
   rawPayload: string;
@@ -23,6 +26,7 @@ export interface ScanEvaluationInput {
   isOffline: boolean;
   nowIso?: string;
   scanId?: string;
+  masterQr?: MasterQrState | null;
 }
 
 export interface ScanEvaluationOutcome {
@@ -31,6 +35,8 @@ export interface ScanEvaluationOutcome {
   matchedTicket: TicketRecord | null;
   scanLog: ScanLogRecord;
   updatedTicket: TicketRecord | null;
+  isMasterQr?: boolean;
+  updatedMasterQr?: MasterQrState | null;
 }
 
 /**
@@ -116,6 +122,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: null,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...baseLog, result: 'unauthorized_gate', reason },
     };
   }
@@ -127,6 +135,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: null,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...baseLog, result: 'unauthorized_gate', reason },
     };
   }
@@ -138,7 +148,50 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: null,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...baseLog, result: 'unauthorized_gate', reason },
+    };
+  }
+
+  if (!input.rawPayload.trim()) {
+    const reason = 'Geçersiz veya okunamayan QR kodu.';
+    return {
+      result: 'invalid',
+      reason,
+      matchedTicket: null,
+      updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
+      scanLog: { ...baseLog, result: 'invalid', reason },
+    };
+  }
+
+  if (input.masterQr && matchesMasterQr(input.rawPayload, input.masterQr)) {
+    const updatedMasterQr = applyMasterQrScan(input.masterQr, {
+      nowIso,
+      scannerName: input.scanner.label,
+    });
+    const reason = `Master QR girişi onaylandı (${updatedMasterQr.scanCount}. okutma · ${input.scanner.gateName})`.slice(
+      0,
+      BLUEPRINT_LIMITS.REASON_MAX
+    );
+    const masterTicketCode = input.masterQr.code.slice(0, BLUEPRINT_LIMITS.TICKET_CODE_MAX);
+    return {
+      result: 'approved',
+      reason,
+      matchedTicket: null,
+      updatedTicket: null,
+      isMasterQr: true,
+      updatedMasterQr,
+      scanLog: {
+        ...baseLog,
+        ticketCode: masterTicketCode,
+        holderName: 'Master QR (Sınırsız Geçiş)',
+        category: 'Master QR',
+        result: 'approved',
+        reason,
+      },
     };
   }
 
@@ -149,12 +202,25 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: null,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...baseLog, result: 'invalid', reason },
     };
   }
 
-  const matched =
+  let matched =
     input.tickets.find((t) => t.code.toUpperCase() === normalizedCode) ?? null;
+
+  if (!matched) {
+    const sanitizedFallback = sanitizeTicketCode(
+      extractRawQrCandidate(input.rawPayload)
+    ).slice(0, BLUEPRINT_LIMITS.TICKET_CODE_MAX);
+    if (sanitizedFallback.length >= BLUEPRINT_LIMITS.TICKET_CODE_MIN) {
+      matched =
+        input.tickets.find((t) => t.code.toUpperCase() === sanitizedFallback) ??
+        null;
+    }
+  }
 
   if (!matched) {
     const reason = 'Bilet bulunamadı. Kod bu etkinliğe ait değil.';
@@ -163,12 +229,15 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: null,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...baseLog, result: 'invalid', reason },
     };
   }
 
   const enrichedBase = {
     ...baseLog,
+    ticketCode: matched.code,
     holderName: matched.holderName.slice(0, BLUEPRINT_LIMITS.HOLDER_NAME_MAX),
     category: matched.category,
   };
@@ -180,6 +249,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: matched,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...enrichedBase, result: 'invalid', reason },
     };
   }
@@ -195,6 +266,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: matched,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...enrichedBase, result: 'unauthorized_gate', reason },
     };
   }
@@ -218,6 +291,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
         reason,
         matchedTicket: matched,
         updatedTicket,
+        isMasterQr: false,
+        updatedMasterQr: null,
         scanLog: { ...enrichedBase, result: 'reentry', reason },
       };
     }
@@ -233,6 +308,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
       reason,
       matchedTicket: matched,
       updatedTicket: null,
+      isMasterQr: false,
+      updatedMasterQr: null,
       scanLog: { ...enrichedBase, result: 'duplicate', reason },
     };
   }
@@ -255,6 +332,8 @@ export function evaluateTicketScan(input: ScanEvaluationInput): ScanEvaluationOu
     reason,
     matchedTicket: matched,
     updatedTicket,
+    isMasterQr: false,
+    updatedMasterQr: null,
     scanLog: { ...enrichedBase, result: 'approved', reason },
   };
 }
@@ -295,7 +374,8 @@ export function mergeScanLogs(
 export function buildDashboardAnalytics(
   tickets: TicketRecord[],
   scans: ScanLogRecord[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  masterQr?: MasterQrState | null
 ): DashboardAnalytics {
   const activeTickets = tickets.filter((t) => t.status !== 'revoked');
   const totalTickets = activeTickets.length;
@@ -394,6 +474,7 @@ export function buildDashboardAnalytics(
     rejectedScans,
     lastHourScans,
     offlineSyncedCount,
+    masterQrScanCount: masterQr?.scanCount ?? 0,
     categoryBreakdown,
     hourlyFlow,
     scannerPerformance,

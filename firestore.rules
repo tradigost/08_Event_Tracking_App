@@ -62,7 +62,11 @@ service cloud.firestore {
           'driveFolderId', 'lastDriveBackupAt', 'selfRegistrationEnabled',
           'allowedRegistrationCategories', 'sheetsSyncEnabled',
           'spreadsheetId', 'spreadsheetUrl', 'lastSheetsSyncAt',
-          'createdAt', 'updatedAt'
+          'masterQrCode', 'masterQrSourceType', 'masterQrImageName',
+          'masterQrScanCount', 'masterQrUpdatedAt', 'masterQrLastScannedAt',
+          'masterQrLastScannerName', 'msFormsQrEnabled', 'masterQrEnabled',
+          'bulkImportEnabled', 'msFormsUrl', 'msFormsQrLimit',
+          'msFormsQrGeneratedCount', 'createdAt', 'updatedAt'
         ]) &&
         data.id == eventId &&
         isValidId(data.id) &&
@@ -89,6 +93,19 @@ service cloud.firestore {
         (!('spreadsheetId' in data) || (data.spreadsheetId is string && data.spreadsheetId.size() <= 128)) &&
         (!('spreadsheetUrl' in data) || (data.spreadsheetUrl is string && data.spreadsheetUrl.size() <= 300)) &&
         (!('lastSheetsSyncAt' in data) || (data.lastSheetsSyncAt is string && data.lastSheetsSyncAt.size() <= 40)) &&
+        (!('masterQrCode' in data) || (data.masterQrCode is string && data.masterQrCode.size() <= 512)) &&
+        (!('masterQrSourceType' in data) || (data.masterQrSourceType is string && data.masterQrSourceType in ['code', 'image'])) &&
+        (!('masterQrImageName' in data) || (data.masterQrImageName is string && data.masterQrImageName.size() <= 120)) &&
+        (!('masterQrScanCount' in data) || (data.masterQrScanCount is number && data.masterQrScanCount >= 0)) &&
+        (!('masterQrUpdatedAt' in data) || (data.masterQrUpdatedAt is string && data.masterQrUpdatedAt.size() <= 40)) &&
+        (!('masterQrLastScannedAt' in data) || (data.masterQrLastScannedAt is string && data.masterQrLastScannedAt.size() <= 40)) &&
+        (!('masterQrLastScannerName' in data) || (data.masterQrLastScannerName is string && data.masterQrLastScannerName.size() <= 80)) &&
+        (!('msFormsQrEnabled' in data) || data.msFormsQrEnabled is bool) &&
+        (!('masterQrEnabled' in data) || data.masterQrEnabled is bool) &&
+        (!('bulkImportEnabled' in data) || data.bulkImportEnabled is bool) &&
+        (!('msFormsUrl' in data) || (data.msFormsUrl is string && data.msFormsUrl.size() <= 500)) &&
+        (!('msFormsQrLimit' in data) || (data.msFormsQrLimit is number && data.msFormsQrLimit >= 1 && data.msFormsQrLimit <= 500000)) &&
+        (!('msFormsQrGeneratedCount' in data) || (data.msFormsQrGeneratedCount is number && data.msFormsQrGeneratedCount >= 0)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -224,7 +241,17 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['title', 'venue', 'eventDate', 'capacity', 'coverKey', 'status', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['driveBackupEnabled', 'driveFolderId', 'lastDriveBackupAt', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['selfRegistrationEnabled', 'allowedRegistrationCategories', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['sheetsSyncEnabled', 'spreadsheetId', 'spreadsheetUrl', 'lastSheetsSyncAt', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['sheetsSyncEnabled', 'spreadsheetId', 'spreadsheetUrl', 'lastSheetsSyncAt', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'masterQrCode', 'masterQrSourceType', 'masterQrImageName',
+                'masterQrScanCount', 'masterQrUpdatedAt', 'masterQrLastScannedAt',
+                'masterQrLastScannerName', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'msFormsQrEnabled', 'masterQrEnabled', 'bulkImportEnabled',
+                'msFormsUrl', 'msFormsQrLimit', 'msFormsQrGeneratedCount',
+                'updatedAt'
+              ])
             )
           )
         );

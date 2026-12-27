@@ -10,7 +10,12 @@ import {
   validateScannerInput,
   validateTicketInput,
 } from './checkInEngine';
-import type { ScanLogRecord, ScannerPermissions, TicketRecord } from '../types/event';
+import type {
+  MasterQrState,
+  ScanLogRecord,
+  ScannerPermissions,
+  TicketRecord,
+} from '../types/event';
 
 const baseScanner: ScannerPermissions = {
   id: 'scn_vip',
@@ -263,4 +268,348 @@ test('form validators reject invalid inputs and accept clean blueprint inputs', 
   assert.ok(validateScannerInput({ label: 'A', gateName: 'Ana', accessCode: 'KAPI-1', passcode: '1234', allowedCategories: ['VIP'] }));
   assert.ok(validateScannerInput({ label: 'Ahmet', gateName: 'Ana', accessCode: 'KAPI-1', passcode: '12', allowedCategories: ['VIP'] }));
   assert.equal(validateScannerInput({ label: 'Ahmet', gateName: 'Ana', accessCode: 'KAPI-1', passcode: '4829', allowedCategories: ['VIP'] }), null);
+});
+
+const baseMasterQr: MasterQrState = {
+  code: 'https://kapiqr.app/master/VipAllAccess',
+  sourceType: 'image',
+  imageName: 'master.png',
+  scanCount: 0,
+  updatedAtIso: '2026-12-27T10:00:00.000Z',
+  lastScannedAtIso: '',
+  lastScannerName: '',
+};
+
+test('AC3: evaluateTicketScan allows unlimited consecutive Master QR scans even with re-entry disabled and restricted categories', () => {
+  const restrictedScanner: ScannerPermissions = {
+    ...baseScanner,
+    canAllowReEntry: false,
+    allowedCategories: ['VIP'], // Should not block Master QR
+  };
+
+  let currentMaster: MasterQrState | null = baseMasterQr;
+  const ticketsSnapshot = structuredClone(sampleTickets);
+
+  for (let i = 1; i <= 5; i += 1) {
+    const outcome = evaluateTicketScan({
+      rawPayload: baseMasterQr.code,
+      tickets: ticketsSnapshot,
+      scanner: restrictedScanner,
+      eventId: 'evt_1',
+      ownerId: 'owner_1',
+      source: 'camera',
+      isOffline: false,
+      nowIso: `2026-12-27T18:0${i}:00.000Z`,
+      scanId: `master_scan_${i}`,
+      masterQr: currentMaster,
+    });
+
+    assert.equal(outcome.result, 'approved');
+    assert.equal(outcome.isMasterQr, true);
+    assert.equal(outcome.matchedTicket, null);
+    assert.equal(outcome.updatedTicket, null);
+    assert.equal(outcome.scanLog.result, 'approved');
+    assert.equal(outcome.scanLog.category, 'Master QR');
+    assert.ok(outcome.updatedMasterQr);
+    assert.equal(outcome.updatedMasterQr.scanCount, i);
+
+    currentMaster = outcome.updatedMasterQr;
+  }
+
+  assert.equal(currentMaster?.scanCount, 5);
+  assert.deepEqual(ticketsSnapshot, sampleTickets);
+});
+
+test('AC4: Master QR increments separate counter by +1 per scan and reflects in buildDashboardAnalytics without altering ticket occupancy', () => {
+  let currentMaster: MasterQrState = { ...baseMasterQr, scanCount: 0 };
+  const scans: ScanLogRecord[] = [];
+  const counts: number[] = [];
+  const ticketsSnapshot = structuredClone(sampleTickets);
+
+  for (let i = 1; i <= 3; i += 1) {
+    const outcome = evaluateTicketScan({
+      rawPayload: `KAPIQR:evt_1:${baseMasterQr.code}`,
+      tickets: ticketsSnapshot,
+      scanner: baseScanner,
+      eventId: 'evt_1',
+      ownerId: 'owner_1',
+      source: 'manual',
+      isOffline: false,
+      nowIso: `2026-12-27T18:1${i}:00.000Z`,
+      scanId: `m_count_${i}`,
+      masterQr: currentMaster,
+    });
+
+    assert.equal(outcome.result, 'approved');
+    assert.ok(outcome.updatedMasterQr);
+    counts.push(outcome.updatedMasterQr.scanCount);
+    currentMaster = outcome.updatedMasterQr;
+    scans.push(outcome.scanLog);
+  }
+
+  assert.deepEqual(counts, [1, 2, 3]);
+  assert.deepEqual(ticketsSnapshot, sampleTickets);
+  for (const ticket of ticketsSnapshot) {
+    assert.equal(ticket.checkInCount, 0);
+  }
+
+  const analytics = buildDashboardAnalytics(
+    ticketsSnapshot,
+    scans,
+    Date.parse('2026-12-27T18:30:00.000Z'),
+    currentMaster
+  );
+
+  assert.equal(analytics.checkedInTickets, 0);
+  assert.equal(analytics.totalTickets, 2); // t3 is revoked
+  assert.equal(analytics.masterQrScanCount, 3);
+  assert.equal(analytics.approvedScans, 3);
+});
+
+test('Master QR negative/auth guards block unauthorized scanners and invalid payloads without incrementing counter, and regular tickets keep normal rules', () => {
+  const initialMaster: MasterQrState = { ...baseMasterQr, scanCount: 4 };
+
+  const inactiveScanner: ScannerPermissions = { ...baseScanner, active: false };
+  const inactiveOutcome = evaluateTicketScan({
+    rawPayload: initialMaster.code,
+    tickets: sampleTickets,
+    scanner: inactiveScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    masterQr: initialMaster,
+  });
+  assert.equal(inactiveOutcome.result, 'unauthorized_gate');
+  assert.equal(inactiveOutcome.updatedMasterQr, null);
+
+  const noScanScanner: ScannerPermissions = { ...baseScanner, canScan: false };
+  const noScanOutcome = evaluateTicketScan({
+    rawPayload: initialMaster.code,
+    tickets: sampleTickets,
+    scanner: noScanScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    masterQr: initialMaster,
+  });
+  assert.equal(noScanOutcome.result, 'unauthorized_gate');
+  assert.equal(noScanOutcome.updatedMasterQr, null);
+
+  const noManualScanner: ScannerPermissions = { ...baseScanner, canManualCheckIn: false };
+  const noManualOutcome = evaluateTicketScan({
+    rawPayload: initialMaster.code,
+    tickets: sampleTickets,
+    scanner: noManualScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'manual',
+    isOffline: false,
+    masterQr: initialMaster,
+  });
+  assert.equal(noManualOutcome.result, 'unauthorized_gate');
+  assert.equal(noManualOutcome.updatedMasterQr, null);
+
+  const emptyOutcome = evaluateTicketScan({
+    rawPayload: '   ',
+    tickets: sampleTickets,
+    scanner: baseScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    masterQr: initialMaster,
+  });
+  assert.equal(emptyOutcome.result, 'invalid');
+  assert.equal(emptyOutcome.updatedMasterQr, null);
+  assert.equal(initialMaster.scanCount, 4);
+
+  // Regular ticket with Master QR configured still follows approved -> duplicate
+  const regularFirst = evaluateTicketScan({
+    rawPayload: 'KAPI-VIP-101',
+    tickets: sampleTickets,
+    scanner: baseScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T18:40:00.000Z',
+    masterQr: initialMaster,
+  });
+  assert.equal(regularFirst.result, 'approved');
+  assert.equal(regularFirst.isMasterQr, false);
+  assert.equal(regularFirst.updatedMasterQr, null);
+
+  const updatedTickets = applyUpdatedTicket(sampleTickets, regularFirst.updatedTicket);
+  const regularSecond = evaluateTicketScan({
+    rawPayload: 'KAPI-VIP-101',
+    tickets: updatedTickets,
+    scanner: baseScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T18:41:00.000Z',
+    masterQr: initialMaster,
+  });
+  assert.equal(regularSecond.result, 'duplicate');
+  assert.equal(regularSecond.isMasterQr, false);
+  assert.equal(regularSecond.updatedMasterQr, null);
+});
+
+test('evaluateTicketScan validates external imported codes (>64 char raw token & sanitized codes) and MS Forms KAPI-FRM codes', () => {
+  const generalScanner: ScannerPermissions = {
+    ...baseScanner,
+    id: 'scn_gen',
+    gateName: 'Ana Giriş',
+    allowedCategories: ['Genel Giriş', 'VIP'],
+  };
+
+  const longExternalRaw =
+    'https://external.example.org/checkin/TOKEN_ABC_1234567890_VERYLONGPAYLOAD_XYZ_9999';
+  const longExternalStoredCode =
+    'HTTPSEXTERNALEXAMPLEORGCHECKINTOKENABC1234567890VERYLONGPAYLOADX';
+  assert.equal(longExternalStoredCode.length, 64);
+
+  let tickets: TicketRecord[] = [
+    {
+      id: 'ext_1',
+      eventId: 'evt_1',
+      ownerId: 'owner_1',
+      code: 'EXT202601',
+      holderName: 'Harici QR #1',
+      category: 'Genel Giriş',
+      gate: 'Ana Giriş',
+      status: 'valid',
+      checkInCount: 0,
+      lastCheckedInAt: '',
+      lastScannerName: '',
+    },
+    {
+      id: 'ext_2',
+      eventId: 'evt_1',
+      ownerId: 'owner_1',
+      code: longExternalStoredCode,
+      holderName: 'Harici QR #2',
+      category: 'Genel Giriş',
+      gate: 'Ana Giriş',
+      status: 'valid',
+      checkInCount: 0,
+      lastCheckedInAt: '',
+      lastScannerName: '',
+    },
+    {
+      id: 'frm_1',
+      eventId: 'evt_1',
+      ownerId: 'owner_1',
+      code: 'KAPI-FRM-4821A9',
+      holderName: 'MS Forms Katılımcısı #1',
+      category: 'Genel Giriş',
+      gate: 'Ana Giriş',
+      status: 'valid',
+      checkInCount: 0,
+      lastCheckedInAt: '',
+      lastScannerName: '',
+    },
+  ];
+
+  // 1. Plain / sanitized external code (scanned as EXT_2026_01, matched to EXT202601)
+  const ext1First = evaluateTicketScan({
+    rawPayload: 'EXT_2026_01',
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:00:00.000Z',
+  });
+  assert.equal(ext1First.result, 'approved');
+  assert.equal(ext1First.matchedTicket?.id, 'ext_1');
+  tickets = applyUpdatedTicket(tickets, ext1First.updatedTicket);
+
+  const ext1Second = evaluateTicketScan({
+    rawPayload: 'EXT202601',
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:01:00.000Z',
+  });
+  assert.equal(ext1Second.result, 'duplicate');
+
+  // 2. >64 char raw external QR payload matched via sanitizeTicketCode(extractRawQrCandidate(...)).slice(0, 64)
+  const extLongFirst = evaluateTicketScan({
+    rawPayload: longExternalRaw,
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:02:00.000Z',
+  });
+  assert.equal(extLongFirst.result, 'approved');
+  assert.equal(extLongFirst.matchedTicket?.id, 'ext_2');
+  tickets = applyUpdatedTicket(tickets, extLongFirst.updatedTicket);
+
+  const extLongSecond = evaluateTicketScan({
+    rawPayload: `KAPIQR:evt_1:${longExternalRaw}`,
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:03:00.000Z',
+  });
+  assert.equal(extLongSecond.result, 'duplicate');
+
+  // 3. MS Forms generated ticket (KAPI-FRM-...)
+  const frmFirst = evaluateTicketScan({
+    rawPayload: 'KAPIQR:evt_1:KAPI-FRM-4821A9',
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:04:00.000Z',
+  });
+  assert.equal(frmFirst.result, 'approved');
+  assert.equal(frmFirst.matchedTicket?.id, 'frm_1');
+  tickets = applyUpdatedTicket(tickets, frmFirst.updatedTicket);
+
+  const frmSecond = evaluateTicketScan({
+    rawPayload: 'KAPI-FRM-4821A9',
+    tickets,
+    scanner: generalScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:05:00.000Z',
+  });
+  assert.equal(frmSecond.result, 'duplicate');
+});
+
+test('evaluateTicketScan rejects legacy Master QR code when masterQrEnabled is false (masterQr: null)', () => {
+  const outcome = evaluateTicketScan({
+    rawPayload: baseMasterQr.code,
+    tickets: sampleTickets,
+    scanner: baseScanner,
+    eventId: 'evt_1',
+    ownerId: 'owner_1',
+    source: 'camera',
+    isOffline: false,
+    nowIso: '2026-12-27T19:10:00.000Z',
+    masterQr: null,
+  });
+
+  assert.equal(outcome.result, 'invalid');
+  assert.equal(outcome.isMasterQr, false);
+  assert.equal(outcome.updatedMasterQr, null);
 });

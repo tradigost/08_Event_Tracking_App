@@ -21,6 +21,17 @@ export interface StoredScannerRecord {
   scanCount: number;
 }
 
+export type TicketIssuanceMethod =
+  | 'owner'
+  | 'bulk_import'
+  | 'self_register'
+  | 'ms_forms';
+
+export interface StoredMsFormsNonce {
+  nonce: string;
+  ticketId: string;
+}
+
 export interface StoredTicketRecord {
   id: string;
   eventId: string;
@@ -34,6 +45,7 @@ export interface StoredTicketRecord {
   lastCheckedInAt: string;
   lastScannerName: string;
   syncedToOwner?: boolean;
+  issuanceMethod?: TicketIssuanceMethod;
 }
 
 export interface StoredScanRecord {
@@ -54,6 +66,25 @@ export interface StoredScanRecord {
   syncedToOwner?: boolean;
 }
 
+export interface StoredMasterQrRecord {
+  code: string;
+  sourceType: 'code' | 'image';
+  imageName: string;
+  scanCount: number;
+  updatedAtIso: string;
+  lastScannedAtIso: string;
+  lastScannerName: string;
+}
+
+export interface StoredTicketingConfig {
+  msFormsQrEnabled: boolean;
+  masterQrEnabled: boolean;
+  bulkImportEnabled: boolean;
+  msFormsUrl: string;
+  msFormsQrLimit: number;
+  msFormsQrGeneratedCount: number;
+}
+
 export interface StoredEventStation {
   eventId: string;
   ownerId: string;
@@ -64,6 +95,14 @@ export interface StoredEventStation {
   capacity: number;
   selfRegistrationEnabled: boolean;
   allowedRegistrationCategories: string[];
+  masterQr: StoredMasterQrRecord | null;
+  msFormsQrEnabled: boolean;
+  masterQrEnabled: boolean;
+  bulkImportEnabled: boolean;
+  msFormsUrl: string;
+  msFormsQrLimit: number;
+  msFormsQrGeneratedCount: number;
+  recentMsFormsNonces?: StoredMsFormsNonce[];
   tickets: StoredTicketRecord[];
   scanners: StoredScannerRecord[];
   scans: StoredScanRecord[];

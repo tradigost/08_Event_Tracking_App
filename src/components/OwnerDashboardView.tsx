@@ -12,6 +12,8 @@ import {
   ArrowRight,
   Camera,
   CloudUpload,
+  Infinity as InfinityIcon,
+  Link2,
   MapPin,
   Calendar,
 } from 'lucide-react';
@@ -19,15 +21,18 @@ import {
   EVENT_COVERS,
   type DashboardAnalytics,
   type EventRecord,
+  type MasterQrState,
   type ScanLogRecord,
   type ScanResultType,
   type ScannerCredential,
 } from '../types/event';
 import { formatShortTimeTr } from '../utils/checkInEngine';
+import { getEventTicketingConfig } from '../utils/ticketingMethods';
 
 interface OwnerDashboardViewProps {
   event: EventRecord;
   analytics: DashboardAnalytics;
+  masterQr: MasterQrState | null;
   scans: ScanLogRecord[];
   scanners: ScannerCredential[];
   pendingOfflineCount: number;
@@ -47,6 +52,7 @@ const RESULT_TEXT: Record<ScanResultType, { label: string; colorClass: string }>
 export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   event,
   analytics,
+  masterQr,
   scans,
   scanners,
   pendingOfflineCount,
@@ -57,6 +63,13 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const [coverErr, setCoverErr] = useState(false);
   const cover = EVENT_COVERS[event.coverKey] ?? EVENT_COVERS.stage;
   const activeScannersCount = scanners.filter((s) => s.active).length;
+  const ticketingConfig = getEventTicketingConfig(event);
+  const msFormsRemaining = Math.max(
+    0,
+    ticketingConfig.msFormsQrLimit - ticketingConfig.msFormsQrGeneratedCount
+  );
+  const msFormsLimitReached =
+    ticketingConfig.msFormsQrGeneratedCount >= ticketingConfig.msFormsQrLimit;
 
   return (
     <div className="space-y-8">
@@ -183,6 +196,124 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Master QR Status & Separate Counter Summary */}
+      <section className="bg-white border border-slate-200 rounded-2xl px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <InfinityIcon className="w-5 h-5 text-blue-600" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-950">
+                Master QR (Sınırsız Geçiş)
+              </h2>
+              <span
+                className={`text-xs font-semibold ${
+                  !ticketingConfig.masterQrEnabled
+                    ? 'text-slate-500'
+                    : masterQr
+                      ? 'text-emerald-700'
+                      : 'text-slate-500'
+                }`}
+              >
+                ·{' '}
+                {!ticketingConfig.masterQrEnabled
+                  ? 'Devre dışı'
+                  : masterQr
+                    ? 'Tanımlı'
+                    : 'Tanımlı Değil'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              {!ticketingConfig.masterQrEnabled
+                ? 'Master QR yöntemi Biletler sekmesinden devre dışı bırakılmış durumda.'
+                : masterQr
+                  ? masterQr.lastScannedAtIso
+                    ? `Son okutma: ${formatShortTimeTr(masterQr.lastScannedAtIso)}${
+                        masterQr.lastScannerName ? ` · ${masterQr.lastScannerName}` : ''
+                      }`
+                    : 'Tanımlı Master QR sınırsız geçiş için hazır.'
+                  : 'Etkinlik için Biletler sekmesinden 1 adet Master QR kodu veya görseli tanımlayabilirsiniz.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-5 shrink-0">
+          <div className="sm:text-right">
+            <p className="text-xs text-slate-500">Master QR Okutma Sayısı</p>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-blue-600">
+              {analytics.masterQrScanCount}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenTickets}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            {!ticketingConfig.masterQrEnabled
+              ? 'Yöntemleri Yönet'
+              : masterQr
+                ? 'Master QR Yönet'
+                : 'Master QR Tanımla'}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </section>
+
+      {/* MS Forms Live QR Quota Summary */}
+      {ticketingConfig.msFormsQrEnabled && (
+        <section className="bg-white border border-slate-200 rounded-2xl px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <Link2 className="w-5 h-5 text-blue-600" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-950">
+                  MS Forms Tek Tıkla QR Üretimi
+                </h2>
+                <span
+                  className={`text-xs font-semibold ${
+                    msFormsLimitReached ? 'text-rose-700' : 'text-emerald-700'
+                  }`}
+                >
+                  · {msFormsLimitReached ? 'Limit Doldu' : 'Aktif'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">
+                {msFormsLimitReached
+                  ? 'Maksimum QR üretim limitine ulaşıldı; yeni QR üretimi durduruldu.'
+                  : `Kalan üretim hakkı: ${msFormsRemaining.toLocaleString('tr-TR')}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-5 shrink-0">
+            <div className="sm:text-right">
+              <p className="text-xs text-slate-500">Üretilen QR / Limit</p>
+              <p
+                className={`text-2xl font-extrabold font-mono tabular-nums ${
+                  msFormsLimitReached ? 'text-rose-600' : 'text-blue-600'
+                }`}
+              >
+                {ticketingConfig.msFormsQrGeneratedCount.toLocaleString('tr-TR')}
+                <span className="text-base font-medium text-slate-400">
+                  /{ticketingConfig.msFormsQrLimit.toLocaleString('tr-TR')}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenTickets}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              MS Forms Yönet
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Analytics Row: Hourly Arrival Chart + Category Breakdown */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

@@ -22,6 +22,18 @@ export type ScanResultType =
 
 export type ScanSource = 'camera' | 'manual';
 
+export type MasterQrSourceType = 'code' | 'image';
+
+export interface MasterQrState {
+  code: string;
+  sourceType: MasterQrSourceType;
+  imageName: string;
+  scanCount: number;
+  updatedAtIso: string;
+  lastScannedAtIso: string;
+  lastScannerName: string;
+}
+
 export const EVENT_COVERS: Record<
   EventCoverKey,
   { label: string; src: string; accent: string; gradient: string }
@@ -72,11 +84,35 @@ export const BLUEPRINT_LIMITS = {
   ACCESS_CODE_MIN: 4,
   ACCESS_CODE_MAX: 32,
   REASON_MAX: 160,
+  MASTER_QR_CODE_MIN: 1,
+  MASTER_QR_CODE_MAX: 512,
+  MASTER_QR_IMAGE_NAME_MAX: 120,
+  MS_FORMS_URL_MAX: 500,
+  MS_FORMS_LIMIT_MIN: 1,
+  MS_FORMS_LIMIT_MAX: 500000,
 } as const;
 
 export const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 export const TICKET_CODE_REGEX = /^[A-Z0-9-]+$/;
 export const ACCESS_CODE_REGEX = /^[A-Z0-9-]+$/;
+
+export interface EventTicketingMethods {
+  msFormsQrEnabled: boolean;
+  masterQrEnabled: boolean;
+  bulkImportEnabled: boolean;
+}
+
+export interface EventTicketingConfig extends EventTicketingMethods {
+  msFormsUrl: string;
+  msFormsQrLimit: number;
+  msFormsQrGeneratedCount: number;
+}
+
+export type TicketIssuanceMethod =
+  | 'owner'
+  | 'bulk_import'
+  | 'self_register'
+  | 'ms_forms';
 
 export interface EventRecord {
   id: string;
@@ -97,6 +133,19 @@ export interface EventRecord {
   spreadsheetId?: string;
   spreadsheetUrl?: string;
   lastSheetsSyncAt?: string;
+  masterQrCode?: string;
+  masterQrSourceType?: MasterQrSourceType;
+  masterQrImageName?: string;
+  masterQrScanCount?: number;
+  masterQrUpdatedAt?: string;
+  masterQrLastScannedAt?: string;
+  masterQrLastScannerName?: string;
+  msFormsQrEnabled?: boolean;
+  masterQrEnabled?: boolean;
+  bulkImportEnabled?: boolean;
+  msFormsUrl?: string;
+  msFormsQrLimit?: number;
+  msFormsQrGeneratedCount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -112,6 +161,13 @@ export interface PublicEventInfo {
   remainingCapacity: number;
   selfRegistrationEnabled: boolean;
   allowedRegistrationCategories: TicketCategory[];
+  msFormsQrEnabled: boolean;
+  msFormsUrl: string;
+  msFormsQrLimit: number;
+  msFormsQrGeneratedCount: number;
+  msFormsRemainingCount: number;
+  masterQrEnabled: boolean;
+  bulkImportEnabled: boolean;
 }
 
 export interface BulkImportRow {
@@ -208,6 +264,7 @@ export interface ScannerSession {
   eventCoverKey: EventCoverKey;
   ownerId: string;
   scanner: ScannerPermissions;
+  masterQr?: MasterQrState | null;
 }
 
 export interface OfflineQueuedScan {
@@ -215,6 +272,9 @@ export interface OfflineQueuedScan {
   ticketId: string | null;
   newCheckInCount: number;
   queuedAtIso: string;
+  isMasterQr?: boolean;
+  masterQrCode?: string;
+  masterQrUpdatedAt?: string;
 }
 
 export interface DriveBackupFile {
@@ -237,6 +297,7 @@ export interface DashboardAnalytics {
   rejectedScans: number;
   lastHourScans: number;
   offlineSyncedCount: number;
+  masterQrScanCount: number;
   categoryBreakdown: {
     category: TicketCategory;
     total: number;

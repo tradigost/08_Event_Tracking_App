@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   TICKET_CATEGORIES,
   type EventRecord,
+  type MasterQrState,
   type OfflineQueuedScan,
   type ScanLogRecord,
   type ScanSource,
@@ -10,6 +11,7 @@ import {
   type TicketRecord,
 } from '../types/event';
 import {
+  incrementMasterQrScanCountDoc,
   recordScanLogDoc,
   updateTicketCheckInDoc,
 } from '../services/firestoreService';
@@ -18,10 +20,12 @@ import {
   evaluateTicketScan,
   mergeScanLogs,
 } from '../utils/checkInEngine';
+import { getEffectiveMasterQr } from '../utils/ticketingMethods';
 import {
   enqueueOfflineScan,
   loadOfflineQueue,
   removeSyncedFromQueue,
+  saveOfflineMasterQrState,
   saveOfflineTicketManifest,
 } from '../utils/offlineQueue';
 
@@ -55,6 +59,8 @@ export function useOfflineSync(params: {
   tickets: TicketRecord[];
   setTickets: (next: TicketRecord[]) => void;
   setLocalOverlayScans: React.Dispatch<React.SetStateAction<ScanLogRecord[]>>;
+  activeMasterQr: MasterQrState | null;
+  onMasterQrScanApplied: (eventId: string, updated: MasterQrState) => void;
   showToast: (msg: string) => void;
 }) {
   const {
@@ -65,11 +71,14 @@ export function useOfflineSync(params: {
     tickets,
     setTickets,
     setLocalOverlayScans,
+    activeMasterQr,
+    onMasterQrScanApplied,
     showToast,
   } = params;
 
   const [pendingOfflineQueue, setPendingOfflineQueue] = React.useState<OfflineQueuedScan[]>([]);
   const [syncingOffline, setSyncingOffline] = React.useState(false);
+  const flushingRef = React.useRef(false);
 
   // Load offline queue when event changes
   React.useEffect(() => {
@@ -97,16 +106,38 @@ export function useOfflineSync(params: {
   );
 
   const flushOwnerOfflineQueue = React.useCallback(async () => {
-    if (!ownerUser || !activeEvent || isOffline) return;
+    if (!ownerUser || !activeEvent || isOffline || flushingRef.current) return;
     const queued = loadOfflineQueue(activeEvent.id);
     if (queued.length === 0) return;
 
+    flushingRef.current = true;
     setSyncingOffline(true);
+    let syncedCount = 0;
+
     try {
-      const syncedIds: string[] = [];
+      const currentMaster = getEffectiveMasterQr(activeEvent);
+
       for (const item of queued) {
         await recordScanLogDoc(item.scan);
-        if (item.ticketId && (item.scan.result === 'approved' || item.scan.result === 'reentry')) {
+
+        if (item.isMasterQr === true) {
+          const matchesActiveMaster =
+            currentMaster !== null &&
+            item.scan.result === 'approved' &&
+            item.masterQrCode === currentMaster.code &&
+            (!item.masterQrUpdatedAt ||
+              item.masterQrUpdatedAt === currentMaster.updatedAtIso);
+
+          if (matchesActiveMaster) {
+            await incrementMasterQrScanCountDoc(activeEvent.id, {
+              scannedAtIso: item.scan.scannedAtIso,
+              scannerName: item.scan.scannerName,
+            });
+          }
+        } else if (
+          item.ticketId &&
+          (item.scan.result === 'approved' || item.scan.result === 'reentry')
+        ) {
           await updateTicketCheckInDoc(activeEvent.id, item.ticketId, {
             status: 'checked_in',
             checkInCount: item.newCheckInCount,
@@ -114,20 +145,25 @@ export function useOfflineSync(params: {
             lastScannerName: item.scan.scannerName,
           });
         }
-        syncedIds.push(item.scan.id);
+
+        const remaining = removeSyncedFromQueue(activeEvent.id, [item.scan.id]);
+        setPendingOfflineQueue(remaining);
+        syncedCount += 1;
       }
-      const remaining = removeSyncedFromQueue(activeEvent.id, syncedIds);
-      setPendingOfflineQueue(remaining);
+
       setLocalOverlayScans([]);
-      showToast(`${syncedIds.length} çevrimdışı QR okuması buluta senkronize edildi.`);
+      if (syncedCount > 0) {
+        showToast(`${syncedCount} çevrimdışı QR okuması buluta senkronize edildi.`);
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Çevrimdışı senkronizasyon başarısız.'
       );
     } finally {
+      flushingRef.current = false;
       setSyncingOffline(false);
     }
-  }, [ownerUser, activeEvent, isOffline, showToast]);
+  }, [ownerUser, activeEvent, isOffline, setLocalOverlayScans, showToast]);
 
   // Auto-flush when online
   React.useEffect(() => {
@@ -156,6 +192,7 @@ export function useOfflineSync(params: {
         ownerId: ownerUser.uid,
         source,
         isOffline,
+        masterQr: activeMasterQr,
       });
 
       const nextTickets = applyUpdatedTicket(tickets, outcome.updatedTicket);
@@ -163,19 +200,41 @@ export function useOfflineSync(params: {
       saveOfflineTicketManifest(activeEvent.id, nextTickets);
       setLocalOverlayScans((prev) => mergeScanLogs(prev, [outcome.scanLog]));
 
+      if (outcome.isMasterQr && outcome.updatedMasterQr) {
+        onMasterQrScanApplied(activeEvent.id, outcome.updatedMasterQr);
+        saveOfflineMasterQrState(activeEvent.id, outcome.updatedMasterQr);
+      }
+
+      const queueBase: OfflineQueuedScan = {
+        scan: outcome.scanLog,
+        ticketId: outcome.updatedTicket?.id ?? null,
+        newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
+        queuedAtIso: new Date().toISOString(),
+        ...(outcome.isMasterQr && outcome.updatedMasterQr
+          ? {
+              isMasterQr: true,
+              masterQrCode: outcome.updatedMasterQr.code,
+              masterQrUpdatedAt: outcome.updatedMasterQr.updatedAtIso,
+            }
+          : {}),
+      };
+
       if (isOffline) {
-        const queued = enqueueOfflineScan(activeEvent.id, {
-          scan: outcome.scanLog,
-          ticketId: outcome.updatedTicket?.id ?? null,
-          newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
-          queuedAtIso: new Date().toISOString(),
-        });
+        const queued = enqueueOfflineScan(activeEvent.id, queueBase);
         setPendingOfflineQueue(queued);
       } else {
         void (async () => {
+          let logSaved = false;
           try {
             await recordScanLogDoc(outcome.scanLog);
-            if (outcome.updatedTicket) {
+            logSaved = true;
+
+            if (outcome.isMasterQr && outcome.updatedMasterQr) {
+              await incrementMasterQrScanCountDoc(activeEvent.id, {
+                scannedAtIso: outcome.scanLog.scannedAtIso,
+                scannerName: outcome.scanLog.scannerName,
+              });
+            } else if (outcome.updatedTicket) {
               await updateTicketCheckInDoc(activeEvent.id, outcome.updatedTicket.id, {
                 status: outcome.updatedTicket.status,
                 checkInCount: outcome.updatedTicket.checkInCount,
@@ -184,11 +243,11 @@ export function useOfflineSync(params: {
               });
             }
           } catch {
+            // If logSaved is true and increment/ticket update failed, enqueueing still preserves recovery;
+            // recordScanLogDoc is idempotent by scan.id.
             const queued = enqueueOfflineScan(activeEvent.id, {
-              scan: { ...outcome.scanLog, offlineSynced: true },
-              ticketId: outcome.updatedTicket?.id ?? null,
-              newCheckInCount: outcome.updatedTicket?.checkInCount ?? 0,
-              queuedAtIso: new Date().toISOString(),
+              ...queueBase,
+              scan: { ...outcome.scanLog, offlineSynced: !logSaved },
             });
             setPendingOfflineQueue(queued);
           }
@@ -203,7 +262,17 @@ export function useOfflineSync(params: {
         category: outcome.scanLog.category,
       };
     },
-    [activeEvent, ownerUser, tickets, ownerScannerProfile, isOffline]
+    [
+      activeEvent,
+      ownerUser,
+      tickets,
+      setTickets,
+      setLocalOverlayScans,
+      ownerScannerProfile,
+      isOffline,
+      activeMasterQr,
+      onMasterQrScanApplied,
+    ]
   );
 
   return {
