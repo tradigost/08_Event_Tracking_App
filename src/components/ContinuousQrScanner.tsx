@@ -11,6 +11,7 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
+  Vibrate,
   Volume2,
   VolumeX,
   WifiOff,
@@ -18,6 +19,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cameraManager } from '../services/cameraManager';
+import {
+  loadHapticsPreference,
+  saveHapticsPreference,
+  triggerScanHaptic,
+} from '../utils/haptics';
 import type {
   ScanLogRecord,
   ScanResultType,
@@ -131,6 +137,7 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
   const [cameraState, setCameraState] = useState<'idle' | 'starting' | 'ready' | 'paused' | 'error'>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => loadHapticsPreference());
   const [torchOn, setTorchOn] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [manualSheetOpen, setManualSheetOpen] = useState(false);
@@ -140,14 +147,25 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const hapticsRef = useRef(hapticsEnabled);
+  hapticsRef.current = hapticsEnabled;
   const lastDecodedRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
   const flashTimeoutRef = useRef<number | null>(null);
+
+  const handleToggleHaptics = useCallback(() => {
+    setHapticsEnabled((prev) => {
+      const next = !prev;
+      saveHapticsPreference(next);
+      return next;
+    });
+  }, []);
 
   const triggerDetection = useCallback((rawPayload: string, source: ScanSource) => {
     const outcome = onDetectRef.current(rawPayload, source);
     if (soundRef.current) {
       playFeedbackTone(outcome.result);
     }
+    triggerScanHaptic(outcome.result, hapticsRef.current);
     const nextFlash: FlashBanner = {
       id: Date.now(),
       ...outcome,
@@ -431,6 +449,20 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={handleToggleHaptics}
+                      title={hapticsEnabled ? 'Titreşimi kapat' : 'Titreşimi aç'}
+                      aria-label={hapticsEnabled ? 'Titreşimi kapat' : 'Titreşimi aç'}
+                      aria-pressed={hapticsEnabled}
+                      className={`min-w-[38px] min-h-[38px] rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                        hapticsEnabled
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'hover:bg-white/10 text-slate-400'
+                      }`}
+                    >
+                      <Vibrate className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleTogglePause}
                       title={cameraState === 'paused' ? 'Taramaya Devam' : 'Duraklat'}
                       aria-label={cameraState === 'paused' ? 'Taramaya devam et' : 'Taramayı duraklat'}
@@ -501,6 +533,21 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
                   >
                     {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleHaptics}
+                    title={hapticsEnabled ? 'Titreşimi kapat' : 'Titreşimi aç'}
+                    aria-label={hapticsEnabled ? 'Titreşimi kapat' : 'Titreşimi aç'}
+                    aria-pressed={hapticsEnabled}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      hapticsEnabled
+                        ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <Vibrate className="w-3.5 h-3.5" />
+                    Titreşim
                   </button>
                   <button
                     type="button"

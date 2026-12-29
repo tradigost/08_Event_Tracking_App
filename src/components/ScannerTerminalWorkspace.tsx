@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Gauge,
   LogOut,
   RefreshCw,
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { buildOperationalAlerts, type OperationalAlertSeverity } from '../utils/operationalAlerts';
+
+const TERMINAL_ALERT_STYLES: Record<OperationalAlertSeverity, string> = {
+  critical: 'bg-rose-50 border-rose-200 text-rose-700',
+  warning: 'bg-amber-50 border-amber-200 text-amber-800',
+  info: 'bg-blue-50 border-blue-200 text-blue-900',
+};
 import {
   type MasterQrState,
   type OfflineQueuedScan,
@@ -213,6 +222,20 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
     [tickets, scans, masterQr]
   );
 
+  const operationalAlerts = useMemo(
+    () =>
+      buildOperationalAlerts({
+        occupancyPercent: analytics.occupancyPercent,
+        checkedInTickets: analytics.checkedInTickets,
+        totalTickets: analytics.totalTickets,
+        pendingOfflineCount: pendingQueue.length,
+        isOffline,
+        lastHourScans: analytics.lastHourScans,
+        includeCapacityAlerts: scanner.canViewLiveStats,
+      }),
+    [analytics, pendingQueue.length, isOffline, scanner.canViewLiveStats]
+  );
+
   const handleLogout = () => {
     cameraManager.release();
     onSignOut();
@@ -288,6 +311,28 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
           >
             {syncMessage}
           </div>
+        )}
+
+        {operationalAlerts.length > 0 && (
+          <section className="space-y-2" aria-label="Canlı saha uyarıları">
+            {operationalAlerts.map((alert) => (
+              <div
+                key={alert.id}
+                role="status"
+                className={`rounded-xl border px-4 py-2.5 flex items-start gap-2.5 text-xs ${TERMINAL_ALERT_STYLES[alert.severity]}`}
+              >
+                {alert.severity === 'info' ? (
+                  <Gauge className="w-4 h-4 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-bold leading-snug">{alert.title}</p>
+                  <p className="opacity-90 mt-0.5">{alert.detail}</p>
+                </div>
+              </div>
+            ))}
+          </section>
         )}
 
         {scanner.canViewLiveStats && (

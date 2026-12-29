@@ -9,9 +9,11 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowRight,
   Camera,
   CloudUpload,
+  Gauge,
   Infinity as InfinityIcon,
   Link2,
   MapPin,
@@ -29,6 +31,13 @@ import {
 } from '../types/event';
 import { formatShortTimeTr } from '../utils/checkInEngine';
 import { getEventTicketingConfig } from '../utils/ticketingMethods';
+import { buildOperationalAlerts, type OperationalAlertSeverity } from '../utils/operationalAlerts';
+
+const ALERT_STYLES: Record<OperationalAlertSeverity, string> = {
+  critical: 'bg-rose-50 border-rose-200 text-rose-700',
+  warning: 'bg-amber-50 border-amber-200 text-amber-800',
+  info: 'bg-blue-50 border-blue-200 text-blue-900',
+};
 
 interface OwnerDashboardViewProps {
   event: EventRecord;
@@ -70,6 +79,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     analytics.totalScans > 0 ||
     analytics.checkedInTickets > 0 ||
     analytics.masterQrScanCount > 0;
+  const operationalAlerts = buildOperationalAlerts({
+    occupancyPercent: analytics.occupancyPercent,
+    checkedInTickets: analytics.checkedInTickets,
+    totalTickets: analytics.totalTickets,
+    pendingOfflineCount,
+    isOffline: false,
+    lastHourScans: analytics.lastHourScans,
+  });
   const ticketingConfig = getEventTicketingConfig(event);
   const msFormsRemaining = Math.max(
     0,
@@ -156,6 +173,29 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Operational Speed & Capacity Alerts */}
+      {operationalAlerts.length > 0 && (
+        <section className="space-y-2" aria-label="Canlı saha uyarıları">
+          {operationalAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              role="status"
+              className={`rounded-xl border px-4 py-3 flex items-start gap-3 ${ALERT_STYLES[alert.severity]}`}
+            >
+              {alert.severity === 'info' ? (
+                <Gauge className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-bold leading-snug">{alert.title}</p>
+                <p className="text-xs opacity-90 mt-0.5">{alert.detail}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Flat 4-Column KPI Strip (No nested card sandwiches, tabular numerals) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
