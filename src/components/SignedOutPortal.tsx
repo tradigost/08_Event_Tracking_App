@@ -180,8 +180,10 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               </button>
             ))}
           </nav>
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="light" compact />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <PWAInstallButton variant="light" compact />
+            </div>
             <ThemeToggle variant="light" compact />
             <button
               type="button"
@@ -189,7 +191,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                 setAuthTab('scanner');
                 document.getElementById('giris-paneli')?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-slate-900 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Görevli Girişi
             </button>
@@ -511,12 +513,12 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
               )}
             </div>
 
-            <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <div className="mt-5 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
-                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 Çevrimdışı Senkronizasyon & Drive Yedekleme
               </span>
-              <span>KapıQR — Sahada Tam Kontrol</span>
+              <span className="whitespace-nowrap">KapıQR — Sahada Tam Kontrol</span>
             </div>
           </section>
         </div>
