@@ -26,6 +26,7 @@ import {
   loadOfflineQueue,
   removeSyncedFromQueue,
   saveOfflineMasterQrState,
+  saveOfflineQueue,
   saveOfflineTicketManifest,
 } from '../utils/offlineQueue';
 
@@ -275,11 +276,17 @@ export function useOfflineSync(params: {
     ]
   );
 
+  const clearPendingQueue = React.useCallback((eventId: string) => {
+    saveOfflineQueue(eventId, []);
+    setPendingOfflineQueue([]);
+  }, []);
+
   return {
     pendingOfflineQueue,
     syncingOffline,
     ownerScannerProfile,
     flushOwnerOfflineQueue,
     handleOwnerQrDetect,
+    clearPendingQueue,
   };
 }

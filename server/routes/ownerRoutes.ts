@@ -253,4 +253,99 @@ export function registerOwnerRoutes(app: Express): void {
   };
   app.post('/api/owner/ack-scans/:eventId', requireOwnerAuth, ackUpdatesHandler);
   app.post('/api/owner/ack-updates/:eventId', requireOwnerAuth, ackUpdatesHandler);
+
+  // Owner: Reset all trial/test check-in counters and scan logs for an event
+  app.post(
+    '/api/owner/reset-scans/:eventId',
+    requireOwnerAuth,
+    async (req: AuthedOwnerRequest, res: Response) => {
+      try {
+        const owner = req.owner!;
+        const eventId = String(req.params.eventId ?? '').trim();
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(eventId)) {
+          res.status(400).json({ error: 'Geçersiz etkinlik kimliği.' });
+          return;
+        }
+
+        const outcome = await withStationLock(eventId, async () => {
+          const existing = await getStation(eventId);
+          if (!existing) {
+            return {
+              status: 200 as const,
+              payload: {
+                ok: true,
+                resetTicketCount: 0,
+                clearedScanCount: 0,
+                masterQr: null,
+              },
+            };
+          }
+          if (existing.ownerId !== owner.uid) {
+            return { status: 403 as const, error: 'Bu etkinliğe erişim yetkiniz yok.' };
+          }
+
+          let resetTicketCount = 0;
+          const nextTickets = existing.tickets.map((t) => {
+            if (t.status === 'revoked') {
+              return t;
+            }
+            if (t.status !== 'valid' || t.checkInCount > 0 || t.lastCheckedInAt || t.lastScannerName) {
+              resetTicketCount += 1;
+              return {
+                ...t,
+                status: 'valid' as const,
+                checkInCount: 0,
+                lastCheckedInAt: '',
+                lastScannerName: '',
+              };
+            }
+            return t;
+          });
+
+          const clearedScanCount = existing.scans.length;
+          const nextScanners = existing.scanners.map((s) => ({
+            ...s,
+            scanCount: 0,
+          }));
+          const nextMasterQr = existing.masterQr
+            ? {
+                ...existing.masterQr,
+                scanCount: 0,
+                lastScannedAtIso: '',
+                lastScannerName: '',
+              }
+            : null;
+
+          const updatedStation: StoredEventStation = {
+            ...existing,
+            tickets: nextTickets,
+            scanners: nextScanners,
+            scans: [],
+            masterQr: nextMasterQr,
+            updatedAtIso: new Date().toISOString(),
+          };
+
+          await saveStation(updatedStation);
+          return {
+            status: 200 as const,
+            payload: {
+              ok: true,
+              resetTicketCount,
+              clearedScanCount,
+              masterQr: updatedStation.masterQrEnabled ? updatedStation.masterQr : null,
+            },
+          };
+        });
+
+        if (outcome.status !== 200) {
+          res.status(outcome.status).json({ error: outcome.error });
+          return;
+        }
+        res.json(outcome.payload);
+      } catch (err) {
+        console.error('reset-scans error:', err);
+        res.status(500).json({ error: 'Sayaçlar sıfırlanırken sunucu hatası oluştu.' });
+      }
+    }
+  );
 }

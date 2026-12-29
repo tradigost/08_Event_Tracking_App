@@ -461,3 +461,34 @@ export async function syncScannerOfflineScans(
     masterQr: data.masterQr ?? null,
   };
 }
+
+export async function resetEventScansOnServer(eventId: string): Promise<{
+  ok: boolean;
+  resetTicketCount: number;
+  clearedScanCount: number;
+  masterQr: MasterQrState | null;
+}> {
+  const idToken = await getOwnerIdToken();
+  const res = await fetch(`/api/owner/reset-scans/${encodeURIComponent(eventId)}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    resetTicketCount?: number;
+    clearedScanCount?: number;
+    masterQr?: MasterQrState | null;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || 'Sunucudaki okuma sayaçları sıfırlanamadı.');
+  }
+  return {
+    ok: Boolean(data.ok),
+    resetTicketCount: data.resetTicketCount ?? 0,
+    clearedScanCount: data.clearedScanCount ?? 0,
+    masterQr: data.masterQr ?? null,
+  };
+}

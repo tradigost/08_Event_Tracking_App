@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -757,4 +758,94 @@ export async function recordScanLogDoc(scan: ScanLogRecord): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+}
+
+export async function resetEventCheckInCountersDoc(
+  eventId: string,
+  options?: { hasMasterQr?: boolean }
+): Promise<{ resetTickets: number; deletedScans: number; resetScanners: number }> {
+  const BATCH_LIMIT = 400;
+  let batch = writeBatch(db);
+  let opCount = 0;
+  const commitIfNeeded = async (force = false) => {
+    if (opCount === 0) return;
+    if (force || opCount >= BATCH_LIMIT) {
+      await batch.commit();
+      batch = writeBatch(db);
+      opCount = 0;
+    }
+  };
+
+  let resetTickets = 0;
+  let deletedScans = 0;
+  let resetScanners = 0;
+
+  try {
+    const ticketsSnap = await getDocs(collection(db, 'events', eventId, 'tickets'));
+    for (const ticketDoc of ticketsSnap.docs) {
+      const data = ticketDoc.data() as Partial<TicketRecord>;
+      if (data.status === 'revoked') continue;
+      if (
+        data.status !== 'valid' ||
+        (data.checkInCount ?? 0) > 0 ||
+        Boolean(data.lastCheckedInAt) ||
+        Boolean(data.lastScannerName)
+      ) {
+        batch.update(ticketDoc.ref, {
+          status: 'valid',
+          checkInCount: 0,
+          lastCheckedInAt: '',
+          lastScannerName: '',
+          updatedAt: serverTimestamp(),
+        });
+        resetTickets += 1;
+        opCount += 1;
+        await commitIfNeeded();
+      }
+    }
+
+    const scansSnap = await getDocs(collection(db, 'events', eventId, 'scans'));
+    for (const scanDoc of scansSnap.docs) {
+      batch.delete(scanDoc.ref);
+      deletedScans += 1;
+      opCount += 1;
+      await commitIfNeeded();
+    }
+
+    const scannersSnap = await getDocs(collection(db, 'events', eventId, 'scanners'));
+    for (const scannerDoc of scannersSnap.docs) {
+      const data = scannerDoc.data() as Partial<ScannerCredential>;
+      if ((data.scanCount ?? 0) > 0) {
+        batch.update(scannerDoc.ref, {
+          scanCount: 0,
+          updatedAt: serverTimestamp(),
+        });
+        resetScanners += 1;
+        opCount += 1;
+        await commitIfNeeded();
+      }
+    }
+
+    await commitIfNeeded(true);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `events/${eventId}`);
+  }
+
+  if (options?.hasMasterQr) {
+    try {
+      await updateDoc(doc(db, 'events', eventId), {
+        masterQrScanCount: 0,
+        masterQrLastScannedAt: '',
+        masterQrLastScannerName: '',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.warn(
+        `Firestore Master QR counter reset skipped for events/${eventId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  return { resetTickets, deletedScans, resetScanners };
 }

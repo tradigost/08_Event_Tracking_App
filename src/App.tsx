@@ -36,6 +36,7 @@ import {
   createTicketDoc,
   deleteScannerDoc,
   deleteTicketDoc,
+  resetEventCheckInCountersDoc,
   updateEventDriveSettings,
   updateEventRegistrationSettings,
   updateEventSheetsSettings,
@@ -50,7 +51,9 @@ import { createEventSpreadsheet } from './services/sheetsSyncService';
 import {
   hashScannerPasscodeOnServer,
   loginWithScannerCode,
+  resetEventScansOnServer,
 } from './services/stationApi';
+import { saveOfflineMasterQrState } from './utils/offlineQueue';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { SignedOutPortal } from './components/SignedOutPortal';
@@ -212,6 +215,7 @@ function KapıQRApp() {
     ownerScannerProfile,
     flushOwnerOfflineQueue,
     handleOwnerQrDetect,
+    clearPendingQueue,
   } = useOfflineSync({
     ownerUser,
     activeEvent,
@@ -610,6 +614,46 @@ function KapıQRApp() {
                     onOpenScanner={() => setActiveTab('scanner')}
                     onOpenReports={() => setActiveTab('reports')}
                     onOpenTickets={() => setActiveTab('tickets')}
+                    onRequestResetScans={() => {
+                      setConfirmModal({
+                        title: 'Tüm Okuma Sayaçlarını Sıfırla',
+                        description:
+                          'Deneme okumaları ve tüm giriş geçmişi silinecek; iptal edilmemiş biletler yeniden "Bekliyor" durumuna alınacak ve Master QR ile görevli sayaçları 0 olarak sıfırlanacaktır. Bilet kodları ve Master QR tanımı korunur.',
+                        confirmLabel: 'Sayaçları Sıfırla',
+                        variant: 'danger',
+                        action: async () => {
+                          const targetEventId = activeEvent.id;
+                          const hadMasterQr = Boolean(activeMasterQr);
+
+                          clearPendingQueue(targetEventId);
+                          setLocalOverlayScans([]);
+
+                          if (activeMasterQr) {
+                            const resetMaster = {
+                              ...activeMasterQr,
+                              scanCount: 0,
+                              lastScannedAtIso: '',
+                              lastScannerName: '',
+                            };
+                            setOptimisticMasterQr(targetEventId, resetMaster);
+                            saveOfflineMasterQrState(targetEventId, resetMaster);
+                          }
+
+                          if (!isOffline) {
+                            try {
+                              await resetEventScansOnServer(targetEventId);
+                            } catch (err) {
+                              console.warn('reset-scans server sync skipped:', err);
+                            }
+                          }
+
+                          await resetEventCheckInCountersDoc(targetEventId, {
+                            hasMasterQr: hadMasterQr,
+                          });
+                          showToast('Tüm deneme okumaları ve giriş sayaçları sıfırlandı.');
+                        },
+                      });
+                    }}
                   />
                 </Suspense>
               )}

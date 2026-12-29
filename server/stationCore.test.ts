@@ -1292,3 +1292,164 @@ test('M4 Method Restrictions & Register Fix: disabled MS Forms hides URL / retur
     restoreStore();
   }
 });
+
+test('POST /api/owner/reset-scans/:eventId resets check-in counters, clears scans, preserves revoked tickets and Master QR code', async () => {
+  const restoreStore = captureStoreSnapshot();
+  const authHarness = createOwnerAuthTestHarness();
+  const app = createApiApp();
+  const ownerUid = 'owner_reset_test_1';
+  const ownerToken = authHarness.signOwnerToken(ownerUid);
+
+  let server: http.Server | null = null;
+  try {
+    server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Expected TCP address');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const eventId = `evt_reset_e2e_${Date.now()}`;
+
+    const syncRes = await fetch(`${baseUrl}/api/owner/sync-station`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ownerToken}`,
+      },
+      body: JSON.stringify({
+        eventId,
+        eventTitle: 'Deneme Sıfırlama Etkinliği',
+        eventVenue: 'Test Alanı',
+        eventDate: '2026-12-29',
+        capacity: 100,
+        masterQrEnabled: true,
+        masterQr: {
+          code: 'MASTER-RESET-999',
+          sourceType: 'code',
+          imageName: '',
+          scanCount: 7,
+          updatedAtIso: '2026-12-29T10:00:00.000Z',
+          lastScannedAtIso: '2026-12-29T10:05:00.000Z',
+          lastScannerName: 'Kapı 1',
+        },
+        tickets: [
+          {
+            id: 't_checked_1',
+            eventId,
+            ownerId: ownerUid,
+            code: 'KAPI-VIP-1001',
+            holderName: 'Deneme Katılımcı',
+            category: 'VIP',
+            gate: 'Ana Giriş',
+            status: 'checked_in',
+            checkInCount: 2,
+            lastCheckedInAt: '2026-12-29T10:04:00.000Z',
+            lastScannerName: 'Kapı 1',
+          },
+          {
+            id: 't_revoked_1',
+            eventId,
+            ownerId: ownerUid,
+            code: 'KAPI-GEN-1002',
+            holderName: 'İptal Bilet',
+            category: 'Genel Giriş',
+            gate: 'Ana Giriş',
+            status: 'revoked',
+            checkInCount: 0,
+            lastCheckedInAt: '',
+            lastScannerName: '',
+          },
+        ],
+        scanners: [
+          {
+            id: 'scn_reset_1',
+            eventId,
+            ownerId: ownerUid,
+            label: 'Kapı 1',
+            gateName: 'Ana Giriş',
+            accessCode: 'KAPI-R1',
+            passcodeHash: hashPasscode('1234'),
+            canScan: true,
+            canManualCheckIn: true,
+            canAllowReEntry: false,
+            canViewLiveStats: true,
+            allowedCategories: ['VIP', 'Genel Giriş'],
+            active: true,
+            scanCount: 9,
+          },
+        ],
+        scans: [
+          {
+            id: 'scan_r_1',
+            eventId,
+            ownerId: ownerUid,
+            ticketCode: 'KAPI-VIP-1001',
+            holderName: 'Deneme Katılımcı',
+            category: 'VIP',
+            result: 'approved',
+            reason: 'Onaylandı',
+            scannerId: 'scn_reset_1',
+            scannerName: 'Kapı 1',
+            gateName: 'Ana Giriş',
+            source: 'camera',
+            offlineSynced: false,
+            scannedAtIso: '2026-12-29T10:04:00.000Z',
+          },
+        ],
+      }),
+    });
+    assert.equal(syncRes.status, 200);
+
+    const resetRes = await fetch(`${baseUrl}/api/owner/reset-scans/${eventId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(resetRes.status, 200);
+    const resetBody = await resetRes.json();
+    assert.equal(resetBody.ok, true);
+    assert.equal(resetBody.resetTicketCount, 1);
+    assert.equal(resetBody.clearedScanCount, 1);
+    assert.equal(resetBody.masterQr.code, 'MASTER-RESET-999');
+    assert.equal(resetBody.masterQr.scanCount, 0);
+
+    const afterReset = await getStation(eventId);
+    assert.equal(afterReset?.scans.length, 0);
+    assert.equal(afterReset?.scanners[0].scanCount, 0);
+    assert.equal(afterReset?.masterQr?.scanCount, 0);
+    assert.equal(afterReset?.masterQr?.code, 'MASTER-RESET-999');
+    const checkedTicket = afterReset?.tickets.find((t) => t.id === 't_checked_1');
+    const revokedTicket = afterReset?.tickets.find((t) => t.id === 't_revoked_1');
+    assert.equal(checkedTicket?.status, 'valid');
+    assert.equal(checkedTicket?.checkInCount, 0);
+    assert.equal(revokedTicket?.status, 'revoked');
+
+    // Subsequent sync with reset tickets must not resurrect old scan logs or counts
+    const resyncRes = await fetch(`${baseUrl}/api/owner/sync-station`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ownerToken}`,
+      },
+      body: JSON.stringify({
+        eventId,
+        eventTitle: 'Deneme Sıfırlama Etkinliği',
+        capacity: 100,
+        masterQrEnabled: true,
+        masterQr: afterReset?.masterQr,
+        tickets: afterReset?.tickets ?? [],
+        scanners: afterReset?.scanners ?? [],
+        scans: [],
+      }),
+    });
+    assert.equal(resyncRes.status, 200);
+    const afterResync = await getStation(eventId);
+    assert.equal(afterResync?.scans.length, 0);
+    assert.equal(afterResync?.tickets.find((t) => t.id === 't_checked_1')?.checkInCount, 0);
+  } finally {
+    if (server) {
+      server.close();
+    }
+    authHarness.restore();
+    restoreStore();
+  }
+});

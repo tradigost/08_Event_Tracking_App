@@ -16,6 +16,7 @@ import {
   Link2,
   MapPin,
   Calendar,
+  RotateCcw,
 } from 'lucide-react';
 import {
   EVENT_COVERS,
@@ -39,6 +40,7 @@ interface OwnerDashboardViewProps {
   onOpenScanner: () => void;
   onOpenReports: () => void;
   onOpenTickets: () => void;
+  onRequestResetScans?: () => void;
 }
 
 const RESULT_TEXT: Record<ScanResultType, { label: string; colorClass: string }> = {
@@ -59,10 +61,15 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onOpenScanner,
   onOpenReports,
   onOpenTickets,
+  onRequestResetScans,
 }) => {
   const [coverErr, setCoverErr] = useState(false);
   const cover = EVENT_COVERS[event.coverKey] ?? EVENT_COVERS.stage;
   const activeScannersCount = scanners.filter((s) => s.active).length;
+  const hasAnyResettableData =
+    analytics.totalScans > 0 ||
+    analytics.checkedInTickets > 0 ||
+    analytics.masterQrScanCount > 0;
   const ticketingConfig = getEventTicketingConfig(event);
   const msFormsRemaining = Math.max(
     0,
@@ -134,6 +141,18 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               <CloudUpload className="w-4 h-4" />
               Drive &amp; Raporlar
             </button>
+            {onRequestResetScans && (
+              <button
+                type="button"
+                disabled={!hasAnyResettableData}
+                onClick={onRequestResetScans}
+                title="Deneme okumalarını ve tüm giriş sayaçlarını sıfırla"
+                className="px-4 py-2.5 rounded-xl bg-rose-600/85 hover:bg-rose-600 disabled:bg-white/10 disabled:text-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Sayaçları Sıfırla
+              </button>
+            )}
           </div>
         </div>
       </section>
