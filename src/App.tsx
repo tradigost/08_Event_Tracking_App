@@ -55,6 +55,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { SignedOutPortal } from './components/SignedOutPortal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ThemeToggle } from './components/ThemeToggle';
 import { useOwnerAuth } from './hooks/useOwnerAuth';
 import { useEventWorkspace } from './hooks/useEventWorkspace';
 import { useNetworkStatus, useOfflineSync } from './hooks/useOfflineSync';
@@ -447,6 +448,7 @@ function KapıQRApp() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="light" compact />
+            <ThemeToggle variant="light" compact />
 
             <button
               type="button"

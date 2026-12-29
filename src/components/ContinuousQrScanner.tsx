@@ -3,14 +3,18 @@ import jsQR from 'jsqr';
 import {
   Camera,
   CameraOff,
-  CheckCircle2,
   Flashlight,
   Keyboard,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
   RefreshCw,
   ShieldAlert,
   Volume2,
   VolumeX,
   WifiOff,
+  X,
   XCircle,
 } from 'lucide-react';
 import { cameraManager } from '../services/cameraManager';
@@ -28,6 +32,7 @@ interface ContinuousQrScannerProps {
   recentScans: ScanLogRecord[];
   isOffline: boolean;
   pendingOfflineCount: number;
+  defaultFullscreen?: boolean;
   onDetectPayload: (
     rawPayload: string,
     source: ScanSource
@@ -115,6 +120,7 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
   recentScans,
   isOffline,
   pendingOfflineCount,
+  defaultFullscreen = true,
   onDetectPayload,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -127,7 +133,10 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [torchOn, setTorchOn] = useState(false);
   const [manualCode, setManualCode] = useState('');
+  const [manualSheetOpen, setManualSheetOpen] = useState(false);
   const [flash, setFlash] = useState<FlashBanner | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(defaultFullscreen);
+  const prevVisibleRef = useRef<boolean>(isVisible);
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
@@ -149,8 +158,26 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
     }
     flashTimeoutRef.current = window.setTimeout(() => {
       setFlash(null);
-    }, 2400);
+    }, outcome.result === 'approved' || outcome.result === 'reentry' ? 1100 : 2400);
   }, []);
+
+  useEffect(() => {
+    if (isVisible && !prevVisibleRef.current) {
+      setIsFullscreen(defaultFullscreen);
+    }
+    prevVisibleRef.current = isVisible;
+  }, [isVisible, defaultFullscreen]);
+
+  useEffect(() => {
+    if (!isVisible || !isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isVisible, isFullscreen]);
 
   const attachWarmStream = useCallback(async () => {
     setCameraState('starting');
@@ -331,78 +358,185 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
     setManualCode('');
   };
 
+  const fullscreenActive = isVisible && isFullscreen;
+  const statusLabel = isOffline
+    ? `Çevrimdışı (${pendingOfflineCount})`
+    : cameraState === 'ready'
+      ? 'Hazır'
+      : cameraState === 'paused'
+        ? 'Duraklatıldı'
+        : cameraState === 'starting'
+          ? 'Başlatılıyor'
+          : 'Bekliyor';
+
+  const statusDotClass = isOffline
+    ? 'bg-amber-400'
+    : cameraState === 'ready'
+      ? 'bg-emerald-400'
+      : cameraState === 'paused'
+        ? 'bg-amber-400'
+        : 'bg-slate-400';
+
   return (
     <div className={isVisible ? 'block' : 'hidden'} aria-hidden={!isVisible}>
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: Always-On Continuous Camera Viewfinder */}
         <div className="xl:col-span-7 space-y-5">
-          <div className="bg-slate-950 rounded-2xl overflow-hidden border border-slate-800 relative">
+          <div
+            className={
+              fullscreenActive
+                ? 'fixed inset-0 z-50 h-[100dvh] w-screen bg-[#0c0e16] flex flex-col overflow-hidden select-none'
+                : 'bg-slate-950 rounded-2xl overflow-hidden border border-slate-800 relative'
+            }
+          >
             {/* Viewfinder Top Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-900/95 border-b border-slate-800 text-white">
-              <div className="flex items-center gap-2.5 text-sm">
-                <Camera className="w-4 h-4 text-blue-400 shrink-0" />
-                <span className="font-semibold">
-                  {cameraState === 'ready'
-                    ? 'Kamera Sürekli Hazır (Arka Planda Açık)'
-                    : cameraState === 'paused'
-                      ? 'Tarama Beklemede (Kamera Sıcak)'
-                      : cameraState === 'starting'
-                        ? 'Kamera Başlatılıyor...'
-                        : 'Kamera Bekleniyor'}
-                </span>
+            {fullscreenActive ? (
+              <div className="absolute top-0 inset-x-0 z-20 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pointer-events-none">
+                <div className="pointer-events-auto max-w-3xl mx-auto flex items-center justify-between gap-2 px-3 py-2 rounded-full bg-slate-950/75 border border-white/15 backdrop-blur-md text-white shadow-lg">
+                  <div className="flex items-center gap-2 pl-1 min-w-0">
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDotClass}`} />
+                    <span className="text-xs font-semibold truncate">{statusLabel}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleSwitchCamera()}
+                      title="Ön / Arka Kamera Değiştir"
+                      aria-label="Ön veya arka kameraya geç"
+                      className="min-w-[38px] min-h-[38px] rounded-full hover:bg-white/10 text-slate-100 transition-colors cursor-pointer flex items-center justify-center"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleTorch()}
+                      title="Feneri Aç / Kapat"
+                      aria-label="Feneri aç veya kapat"
+                      className={`min-w-[38px] min-h-[38px] rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                        torchOn
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'hover:bg-white/10 text-slate-100'
+                      }`}
+                    >
+                      <Flashlight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSoundEnabled((prev) => !prev)}
+                      title="Sesli Uyarı"
+                      aria-label={soundEnabled ? 'Sesli uyarıyı kapat' : 'Sesli uyarıyı aç'}
+                      className="min-w-[38px] min-h-[38px] rounded-full hover:bg-white/10 text-slate-100 transition-colors cursor-pointer flex items-center justify-center"
+                    >
+                      {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleTogglePause}
+                      title={cameraState === 'paused' ? 'Taramaya Devam' : 'Duraklat'}
+                      aria-label={cameraState === 'paused' ? 'Taramaya devam et' : 'Taramayı duraklat'}
+                      className="min-w-[38px] min-h-[38px] rounded-full hover:bg-white/10 text-slate-100 transition-colors cursor-pointer flex items-center justify-center"
+                    >
+                      {cameraState === 'paused' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualSheetOpen(false);
+                        setIsFullscreen(false);
+                      }}
+                      title="Tam ekrandan çık (Esc)"
+                      aria-label="Tam ekrandan çık"
+                      className="ml-0.5 px-3 h-9 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-white transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5" />
+                      Küçült
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleSwitchCamera()}
-                  title="Ön / Arka Kamera Değiştir"
-                  aria-label="Ön veya arka kameraya geç"
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Kamera Çevir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleTorch()}
-                  title="Feneri Aç / Kapat"
-                  aria-label="Feneri aç veya kapat"
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                    torchOn
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                  }`}
-                >
-                  <Flashlight className="w-3.5 h-3.5" />
-                  Fener
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSoundEnabled((prev) => !prev)}
-                  title="Sesli Uyarı"
-                  aria-label={soundEnabled ? 'Sesli uyarıyı kapat' : 'Sesli uyarıyı aç'}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
-                >
-                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTogglePause}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {cameraState === 'paused' ? 'Taramaya Devam' : 'Duraklat'}
-                </button>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-900/95 border-b border-slate-800 text-white">
+                <div className="flex items-center gap-2.5 text-sm">
+                  <Camera className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span className="font-semibold">
+                    {cameraState === 'ready'
+                      ? 'Kamera Sürekli Hazır (Arka Planda Açık)'
+                      : cameraState === 'paused'
+                        ? 'Tarama Beklemede (Kamera Sıcak)'
+                        : cameraState === 'starting'
+                          ? 'Kamera Başlatılıyor...'
+                          : 'Kamera Bekleniyor'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchCamera()}
+                    title="Ön / Arka Kamera Değiştir"
+                    aria-label="Ön veya arka kameraya geç"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Kamera Çevir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleTorch()}
+                    title="Feneri Aç / Kapat"
+                    aria-label="Feneri aç veya kapat"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      torchOn
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    <Flashlight className="w-3.5 h-3.5" />
+                    Fener
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundEnabled((prev) => !prev)}
+                    title="Sesli Uyarı"
+                    aria-label={soundEnabled ? 'Sesli uyarıyı kapat' : 'Sesli uyarıyı aç'}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+                  >
+                    {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTogglePause}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {cameraState === 'paused' ? 'Taramaya Devam' : 'Duraklat'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreen(true)}
+                    title="Tam ekran aç"
+                    aria-label="Tam ekran aç"
+                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    Tam Ekran
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Live Video Surface (kept mounted so stream never closes!) */}
-            <div className="relative aspect-[16/10] bg-slate-950 flex items-center justify-center overflow-hidden">
+            <div
+              className={`relative bg-[#0c0e16] flex items-center justify-center overflow-hidden ${
+                fullscreenActive ? 'flex-1 min-h-0 w-full' : 'aspect-[16/10]'
+              }`}
+            >
               <video
                 ref={videoRef}
                 muted
                 playsInline
                 autoPlay
-                className={`w-full h-full object-cover transition-opacity duration-200 ${
+                className={`${
+                  fullscreenActive ? 'absolute inset-0 ' : ''
+                }w-full h-full object-cover transition-opacity duration-200 ${
                   cameraState === 'ready' || cameraState === 'paused'
                     ? 'opacity-100'
                     : 'opacity-20'
@@ -412,8 +546,14 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
 
               {/* Scanning Reticle */}
               {cameraState === 'ready' && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="w-56 h-56 sm:w-64 sm:h-64 relative">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6">
+                  <div
+                    className={`w-64 h-64 sm:w-72 sm:h-72 relative rounded-xl ${
+                      fullscreenActive
+                        ? 'shadow-[0_0_0_9999px_rgba(2,6,23,0.52)]'
+                        : ''
+                    }`}
+                  >
                     <span className="absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 border-blue-400 rounded-tl-xl" />
                     <span className="absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 border-blue-400 rounded-tr-xl" />
                     <span className="absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 border-blue-400 rounded-bl-xl" />
@@ -422,6 +562,11 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
                       <div className="h-0.5 w-full bg-gradient-to-r from-transparent via-blue-400 to-transparent animate-scan-line" />
                     </div>
                   </div>
+                  {!flash && (
+                    <p className="mt-4 px-3.5 py-1 rounded-full bg-slate-950/75 border border-white/15 text-xs font-medium text-slate-200 backdrop-blur-sm">
+                      QR kodu çerçevenin içine hizalayın
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -443,37 +588,130 @@ export const ContinuousQrScanner: React.FC<ContinuousQrScannerProps> = ({
                 </div>
               )}
 
-              {/* Non-Blocking Live Check-In Result Banner (camera stays running underneath!) */}
-              {flash && (
-                <div
-                  key={flash.id}
-                  role="status"
-                  aria-live="assertive"
-                  className={`absolute inset-x-4 bottom-4 rounded-xl px-5 py-4 shadow-2xl backdrop-blur-md transition-all duration-150 ${RESULT_META[flash.result].bannerClass}`}
-                >
-                  <div className="flex items-start gap-3.5">
-                    {flash.result === 'approved' || flash.result === 'reentry' ? (
-                      <CheckCircle2 className="w-7 h-7 shrink-0 mt-0.5" />
-                    ) : flash.result === 'duplicate' ? (
-                      <ShieldAlert className="w-7 h-7 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="w-7 h-7 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="text-base font-bold">
-                          {RESULT_META[flash.result].label}
-                        </span>
-                        <span className="text-xs font-mono opacity-90">
-                          · {flash.ticketCode}
-                        </span>
-                      </div>
-                      {flash.holderName && (
-                        <p className="text-sm font-semibold mt-0.5 truncate">
-                          {flash.holderName} · {flash.category}
-                        </p>
+              {/* Non-Blocking Live Check-In Result Feedback (camera stays running underneath!) */}
+              {flash &&
+                (flash.result === 'approved' || flash.result === 'reentry' ? (
+                  <div
+                    key={flash.id}
+                    role="status"
+                    aria-live="assertive"
+                    className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-emerald-500/40 border-[10px] border-emerald-400 shadow-[inset_0_0_120px_rgba(16,185,129,0.95)] animate-approved-green-light"
+                  >
+                    <div className="w-40 h-40 rounded-full bg-emerald-400/35 border-4 border-emerald-300 flex items-center justify-center shadow-[0_0_80px_rgba(74,222,128,0.85)]">
+                      <div className="w-24 h-24 rounded-full bg-emerald-400 shadow-[0_0_52px_rgba(74,222,128,1)]" />
+                    </div>
+                    <span className="sr-only">Onaylandı</span>
+                  </div>
+                ) : (
+                  <div
+                    key={flash.id}
+                    role="status"
+                    aria-live="assertive"
+                    className={`absolute inset-x-4 z-30 rounded-xl px-5 py-4 shadow-2xl backdrop-blur-md transition-all duration-150 ${
+                      fullscreenActive
+                        ? 'bottom-[max(6.25rem,calc(env(safe-area-inset-bottom)+5.25rem))] max-w-xl mx-auto'
+                        : 'bottom-4'
+                    } ${RESULT_META[flash.result].bannerClass}`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      {flash.result === 'duplicate' ? (
+                        <ShieldAlert className="w-7 h-7 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-7 h-7 shrink-0 mt-0.5" />
                       )}
-                      <p className="text-xs opacity-90 mt-0.5">{flash.reason}</p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-base font-bold">
+                            {RESULT_META[flash.result].label}
+                          </span>
+                          <span className="text-xs font-mono opacity-90">
+                            · {flash.ticketCode}
+                          </span>
+                        </div>
+                        {flash.holderName && (
+                          <p className="text-sm font-semibold mt-0.5 truncate">
+                            {flash.holderName} · {flash.category}
+                          </p>
+                        )}
+                        <p className="text-xs opacity-90 mt-0.5">{flash.reason}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFlash(null)}
+                        aria-label="Uyarıyı kapat"
+                        className="p-1 rounded-full hover:bg-white/20 text-white cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+              {/* Fullscreen Floating Bottom HUD Pill + Inline Manual Sheet */}
+              {fullscreenActive && (
+                <div className="absolute bottom-0 inset-x-0 z-20 px-3 sm:px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
+                  <div className="max-w-3xl mx-auto flex flex-col gap-2.5 pointer-events-auto">
+                    {manualSheetOpen && scanner.canManualCheckIn && (
+                      <form
+                        onSubmit={(e) => {
+                          handleManualSubmit(e);
+                          setManualSheetOpen(false);
+                        }}
+                        className="rounded-2xl bg-slate-950/90 border border-white/15 backdrop-blur-md p-3.5 text-white shadow-xl space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-200">
+                            Manuel Bilet Kodu
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setManualSheetOpen(false)}
+                            aria-label="Manuel girişi kapat"
+                            className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={manualCode}
+                            onChange={(e) => setManualCode(e.target.value)}
+                            aria-label="Manuel bilet kodu girin"
+                            placeholder="Örn: KAPI-VIP-1001"
+                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-sm uppercase placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!manualCode.trim()}
+                            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            Doğrula
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-full bg-slate-950/80 border border-white/15 backdrop-blur-md text-white shadow-lg">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate">
+                          {scanner.gateName} · <span className="font-mono">{scanner.accessCode}</span>
+                        </p>
+                        <p className="text-xs font-mono tabular-nums text-slate-300">
+                          {recentScans.length} okutma
+                        </p>
+                      </div>
+                      {scanner.canManualCheckIn && (
+                        <button
+                          type="button"
+                          onClick={() => setManualSheetOpen((prev) => !prev)}
+                          className="px-3.5 h-9 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-white transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <Keyboard className="w-3.5 h-3.5" />
+                          Manuel Kod
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

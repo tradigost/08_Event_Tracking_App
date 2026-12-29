@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import {
   Camera,
-  CloudUpload,
+  CheckCircle2,
   FileSpreadsheet,
   KeyRound,
+  QrCode,
+  ScanLine,
   ShieldCheck,
   WifiOff,
-  CheckCircle2,
 } from 'lucide-react';
-import { EVENT_COVERS } from '../types/event';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeToggle } from './ThemeToggle';
 
 interface SignedOutPortalProps {
   onOwnerSignIn: () => Promise<void>;
@@ -29,7 +30,6 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
   const [passcode, setPasscode] = useState('');
   const [scannerLoading, setScannerLoading] = useState(false);
   const [scannerError, setScannerError] = useState<string | null>(null);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [activeFeature, setActiveFeature] = useState<FeatureKey | null>(null);
 
   // Feature catalog
@@ -149,15 +149,18 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 flex flex-col overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-hidden">
       {/* Clean 3-Zone Top Bar */}
       <header className="w-full bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={resetFeature}
-            className="text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
+            className="text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2"
           >
+            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center">
+              <ScanLine className="w-5 h-5 text-white" />
+            </div>
             KapıQR
           </button>
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
@@ -179,6 +182,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
           </nav>
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="light" compact />
+            <ThemeToggle variant="light" compact />
             <button
               type="button"
               onClick={() => {
@@ -215,136 +219,115 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
       {/* Main Split Hero + Auth Portal */}
       <main id="top" className="flex-1 flex items-center max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 lg:py-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch w-full">
-          {/* Left Vibrant Editorial Showcase */}
-          <section className="order-2 lg:order-1 lg:col-span-7 relative rounded-2xl overflow-hidden bg-slate-900 flex flex-col justify-between p-5 sm:p-6 lg:p-7 text-white">
-            {!heroImgFailed ? (
-              <img
-                src={EVENT_COVERS.stage.src}
-                alt="Renkli ışık kemerleriyle modern etkinlik giriş alanı"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgFailed(true)}
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-            ) : (
-              <div className="absolute inset-0 bg-gradient-to-br from-blue-600 via-indigo-700 to-rose-600" />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/96 via-slate-950/78 to-slate-950/30" />
-
-            <div className="relative z-10">
-              {activeFeature === null ? (
-                <>
-                  <p className="text-xs sm:text-sm font-semibold text-blue-200 mb-2">
-                    Etkinlik Girişleri · Canlı QR Kontrol · Google Drive Yedekleme
-                  </p>
-                  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight mb-3 max-w-xl">
-                    Kapıda sıfır bekleme, sahada tam kontrol.
-                  </h1>
-                  <p className="text-sm sm:text-base text-slate-100 max-w-xl leading-relaxed">
-                    Arka planda kesintisiz hazır bekleyen QR kamera, e-posta gerektirmeyen kapı görevlisi kodları, çevrimdışı senkronizasyon ve kurucunun Google Drive hesabına otomatik yedekleme tek platformda.
-                  </p>
-                </>
-              ) : (
-                <div 
-                  id="ozellikler-detay" 
-                  className="bg-slate-950/65 backdrop-blur-sm border border-white/15 rounded-xl p-4 sm:p-5 space-y-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="shrink-0 mt-1">
-                      {activeFeature === 'scanner' && <Camera className="w-6 h-6 text-blue-400" />}
-                      {activeFeature === 'codes' && <ShieldCheck className="w-6 h-6 text-emerald-400" />}
-                      {activeFeature === 'offline' && <WifiOff className="w-6 h-6 text-amber-400" />}
-                      {activeFeature === 'drive' && <CloudUpload className="w-6 h-6 text-rose-400" />}
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-bold text-white">{FEATURE_MAP[activeFeature].title}</h3>
-                      <p className="text-sm text-slate-100 mt-1">{FEATURE_MAP[activeFeature].description}</p>
-                      
-                      <div className="mt-3 space-y-2">
-                        {FEATURE_MAP[activeFeature].highlights.map((highlight, index) => (
-                          <div key={index} className="flex items-start gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-                            <span className="text-xs sm:text-sm text-slate-100">{highlight}</span>
-                          </div>
-                        ))}
-                      </div>
-                      
-                      <div className="mt-4 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAuthTab(FEATURE_MAP[activeFeature].targetTab);
-                            const panel = document.getElementById('giris-paneli');
-                            if (panel) {
-                              panel.scrollIntoView({ behavior: 'smooth' });
-                              // Focus access code field if needed
-                              if (FEATURE_MAP[activeFeature].targetTab === 'scanner') {
-                                setTimeout(() => {
-                                  const input = document.getElementById('scanner-access-code');
-                                  if (input) input.focus();
-                                }, 100);
-                              }
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition-colors"
-                        >
-                          {FEATURE_MAP[activeFeature].ctaLabel}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveFeature(null)}
-                          className="px-3 py-1.5 text-slate-400 hover:text-slate-200 text-sm font-medium rounded-lg transition-colors"
-                        >
-                          Genel Bakışa Dön
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div
-                id="ozellikler"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-4 mt-4 border-t border-white/15"
-              >
-                {Object.entries(FEATURE_MAP).map(([key, feature]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => selectFeature(key as FeatureKey)}
-                    className={`text-left flex items-start gap-2.5 p-3 rounded-xl transition-all cursor-pointer ${
-                      activeFeature === key
-                        ? 'ring-2 ring-blue-400 bg-white/15'
-                        : 'bg-white/5 hover:bg-white/10'
-                    }`}
-                  >
-                    {key === 'scanner' && <Camera className="w-5 h-5 text-blue-300 shrink-0 mt-0.5" />}
-                    {key === 'codes' && <ShieldCheck className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5" />}
-                    {key === 'offline' && <WifiOff className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />}
-                    {key === 'drive' && <CloudUpload className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />}
-                    <div>
-                      <p className="text-sm font-semibold text-white">{feature.title}</p>
-                      <p className="text-xs text-slate-200 mt-0.5 line-clamp-1">
-                        {feature.shortDesc}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+          {/* Left Column */}
+          <section className="order-2 lg:order-1 lg:col-span-7 flex flex-col gap-5">
+            <div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 mb-3">
+                Kapıda sıfır bekleme, sahada tam kontrol.
+              </h1>
+              <p className="text-base text-slate-700 leading-relaxed">
+                Arka planda kesintisiz hazır bekleyen QR kamera, e-posta gerektirmeyen kapı görevlisi kodları, çevrimdışı senkronizasyon ve kurucunun Google Drive hesabına otomatik yedekleme tek platformda.
+              </p>
             </div>
+
+            {/* Live Gate Preview Card */}
+            <article className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-900">Tam Ekran QR Tarayıcı · Kapı 02</span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                    Çevrimdışı Senkron: Aktif
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Approved Preview Box */}
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col items-center text-center">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mb-2" />
+                  <h3 className="text-sm font-semibold text-slate-900">Yeşil Işık — Giriş Onaylı</h3>
+                  <p className="text-xs text-slate-600 mt-1 font-mono">BİLET #TR-8492 · 0.14 sn doğrulama</p>
+                </div>
+
+                {/* Live Counter Box */}
+                <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col items-center">
+                  <h3 className="text-xs font-semibold text-slate-700">Anlık Kapı Sayacı</h3>
+                  <p className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">418 / 500</p>
+                  <p className="text-xs text-slate-600 mt-1">Drive Yedekleme: Güncel</p>
+                </div>
+              </div>
+
+              {/* Method Indicators */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span className="text-xs text-slate-700">MS Forms + Tek Tıkla QR</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span className="text-xs text-slate-700">Master QR</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span className="text-xs text-slate-700">Excel/CSV Toplu QR</span>
+                </div>
+              </div>
+            </article>
+
+            {/* Feature Spotlight */}
+            {activeFeature !== null && (
+              <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start justify-between gap-3">
+                <div className="flex-1">
+                  <h3 className="text-sm font-semibold text-slate-900">{FEATURE_MAP[activeFeature].title}</h3>
+                  <p className="text-xs text-slate-700 mt-1">{FEATURE_MAP[activeFeature].description}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab(FEATURE_MAP[activeFeature].targetTab);
+                      const panel = document.getElementById('giris-paneli');
+                      if (panel) {
+                        panel.scrollIntoView({ behavior: 'smooth' });
+                        // Focus access code field if needed
+                        if (FEATURE_MAP[activeFeature].targetTab === 'scanner') {
+                          setTimeout(() => {
+                            const input = document.getElementById('scanner-access-code');
+                            if (input) input.focus();
+                          }, 100);
+                        }
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    {FEATURE_MAP[activeFeature].ctaLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveFeature(null)}
+                    className="p-1.5 text-slate-500 hover:text-slate-700 rounded-lg transition-colors"
+                  >
+                    <span className="sr-only">Kapat</span>
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
-          {/* Right Auth Portal (first on mobile for instant gate login) */}
+          {/* Right Auth Portal */}
           <section
             id="giris-paneli"
-            className="order-1 lg:order-2 lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col justify-between"
+            className="order-1 lg:order-2 lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-sm flex flex-col justify-between"
           >
             <div>
               <div className="mb-4">
                 <h2 className="text-2xl font-bold text-slate-950 tracking-tight">
-                  Sisteme Giriş Yapın
+                  Giriş Portalı
                 </h2>
                 <p className="text-sm text-slate-600 mt-1.5">
-                  Etkinlik sahibiyseniz Google hesabınızla, kapı görevlisiyseniz size verilen kod ve şifreyle devam edin.
+                  Etkinlik Sahibi veya Kapı Görevlisi olarak devam edin.
                 </p>
               </div>
 
@@ -378,7 +361,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  QR Okuyucu (Kod)
+                  Kapı Görevlisi
                 </button>
               </div>
 
@@ -472,7 +455,7 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                       htmlFor="scanner-access-code"
                       className="block text-sm font-semibold text-slate-800 mb-1.5"
                     >
-                      Yetki Kodu
+                      Erişim Kodu
                     </label>
                     <input
                       id="scanner-access-code"
@@ -518,8 +501,12 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
                     className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
                   >
                     <KeyRound className="w-4 h-4" />
-                    {scannerLoading ? 'Doğrulanıyor...' : 'QR Okuyucu Ekranına Gir'}
+                    {scannerLoading ? 'Doğrulanıyor...' : 'QR Okuyucuyu Başlat'}
                   </button>
+                  
+                  <p className="text-xs text-slate-500">
+                    E-posta gerekmez · Yalnızca yeşil ışık onaylı tarayıcı
+                  </p>
                 </form>
               )}
             </div>
@@ -527,9 +514,9 @@ export const SignedOutPortal: React.FC<SignedOutPortalProps> = ({
             <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
-                Excel &amp; PDF Raporlama
+                Çevrimdışı Senkronizasyon & Drive Yedekleme
               </span>
-              <span>KapıQR · Etkinlik Giriş Sistemi</span>
+              <span>KapıQR — Sahada Tam Kontrol</span>
             </div>
           </section>
         </div>

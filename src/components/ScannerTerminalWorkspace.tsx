@@ -35,6 +35,7 @@ import {
 import { cameraManager } from '../services/cameraManager';
 import { ContinuousQrScanner } from './ContinuousQrScanner';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeToggle } from './ThemeToggle';
 
 interface ScannerTerminalWorkspaceProps {
   session: ScannerSession;
@@ -241,6 +242,7 @@ export const ScannerTerminalWorkspace: React.FC<ScannerTerminalWorkspaceProps> =
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="dark" compact />
+            <ThemeToggle variant="dark" compact />
             <button
               type="button"
               onClick={() => setSimulatedOffline((prev) => !prev)}
